@@ -155,6 +155,7 @@ jobs:
           cargo test
 
       - name: Build installers (${{ matrix.bundles }})
+        id: bundle
         working-directory: apps/desktop
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
@@ -180,9 +181,14 @@ jobs:
             $result = Start-Process -FilePath $installer -ArgumentList "/S /D=$installDir" -Wait -PassThru
             if ($result.ExitCode -ne 0) { throw "Installer exit code $($result.ExitCode)" }
           }
-          Install-Blurt $original
           $binary = Join-Path $installDir 'blurt.exe'
+          # Tauri stamps each bundle type into the executable. Compare the same NSIS payload on both installs.
+          Install-Blurt $bundle.FullName
+          $expected = (Get-FileHash $binary).Hash
+          Install-Blurt $original
           $before = (Get-FileHash $binary).Hash
+          Write-Host "Clean patch $expected; official $before"
+          if ($before -eq $expected) { throw 'Official 1.2.2 did not install over the sample baseline' }
           $settings = Join-Path $env:USERPROFILE '.blurt/config.json'
           $card = Join-Path $env:USERPROFILE 'Blurt/inbox/sessions/example/shots.jsonl'
           foreach ($path in @($settings, $card)) { New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null }
@@ -192,8 +198,8 @@ jobs:
           $cardHash = (Get-FileHash $card).Hash
           Install-Blurt $bundle.FullName
           $after = (Get-FileHash $binary).Hash
-          $built = (Get-FileHash 'apps/desktop/src-tauri/target/release/blurt.exe').Hash
-          if ($before -eq $after -or $after -ne $built) { throw 'Patched executable did not replace official executable' }
+          Write-Host "After reinstall $after"
+          if ($after -ne $expected) { throw 'Patched executable did not replace official executable' }
           if ((Get-FileHash $settings).Hash -ne $settingsHash -or (Get-FileHash $card).Hash -ne $cardHash) {
             throw 'Settings or card content changed during installation'
           }
@@ -206,6 +212,7 @@ jobs:
           if-no-files-found: warn
 
       - uses: actions/upload-artifact@v4
+        if: always() && steps.bundle.outcome == 'success'
         with:
           name: installers-${{ matrix.name }}
           path: |
