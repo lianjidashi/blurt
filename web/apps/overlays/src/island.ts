@@ -17,6 +17,7 @@
 // The window is the full width of the screen and click-through except over what is drawn (we report those rects).
 // Rust (apps/desktop/src-tauri/src/island.rs) sends `state` / `cards` / … ops and gets actions back.
 import { dropSuperseded, queueLine } from './toastqueue';
+import { captionLines } from './captionLines';
 import { iconSvg, type IconName } from '@blurt/icons/core';
 import { mascotHtml, setMascotLevel } from '@blurt/icons/mascot';
 import '@blurt/icons/mascot.css';
@@ -2168,22 +2169,12 @@ function captioned(l: Live): string | null {
   try {
     const w = img.naturalWidth;
     const font = Math.max(14, Math.round(w / 42));
-    const pad = Math.round(font * 0.9);
+    const pad = Math.min(Math.round(font * 0.9), Math.floor((w - 1) / 2));
     const cv = document.createElement('canvas');
     const g = cv.getContext('2d')!;
     g.font = `500 ${font}px "Segoe UI", system-ui, sans-serif`;
-    // whole words to the strip's width (CJK breaks anywhere)
-    const lines: string[] = [];
-    for (const para of l.card.text.split('\n')) {
-      let line = '';
-      for (const tok of para.match(/[\u3000-\u9fff\uff00-\uffef]|\S+\s*/g) ?? ['']) {
-        if (line && g.measureText(line + tok).width > w - 2 * pad) {
-          lines.push(line.trimEnd());
-          line = tok.trimStart();
-        } else line += tok;
-      }
-      lines.push(line.trimEnd());
-    }
+    const width = w - 2 * pad;
+    const lines = captionLines(l.card.text, width, (s) => g.measureText(s).width);
     const strip = pad * 2 + lines.length * Math.round(font * 1.4);
     cv.width = w;
     cv.height = img.naturalHeight + strip;
@@ -2193,7 +2184,7 @@ function captioned(l: Live): string | null {
     g.fillStyle = '#fff';
     g.font = `500 ${font}px "Segoe UI", system-ui, sans-serif`;
     g.textBaseline = 'top';
-    lines.forEach((s, i) => g.fillText(s, pad, img.naturalHeight + pad + i * Math.round(font * 1.4)));
+    lines.forEach((s, i) => g.fillText(s, pad, img.naturalHeight + pad + i * Math.round(font * 1.4), width));
     return cv.toDataURL('image/png'); // throws on a picture the page may not read: then the picture goes alone
   } catch {
     return null;

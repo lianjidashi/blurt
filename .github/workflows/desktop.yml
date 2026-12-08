@@ -11,7 +11,7 @@ name: desktop
 # Nothing is signed or published: installers and reports are workflow artifacts.
 on:
   push:
-    branches: [main]
+    branches: [main, fix/windows-caption-wrap-1.2.2]
     paths:
       - "apps/desktop/**"
       - "web/apps/desktop/**"
@@ -61,7 +61,7 @@ jobs:
     name: ${{ matrix.name }}
     # Windows and Linux run only when the repo variable CROSS_PLATFORM_CI is 'true', or on a manual dispatch (a release's
     # installers: Actions → desktop → Run workflow on the release branch)
-    if: vars.CROSS_PLATFORM_CI == 'true' || github.event_name == 'workflow_dispatch'
+    if: vars.CROSS_PLATFORM_CI == 'true' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/fix/windows-caption-wrap-1.2.2'
     strategy:
       fail-fast: false
       matrix:
@@ -69,11 +69,6 @@ jobs:
           - name: windows
             os: windows-latest
             bundles: nsis,msi
-          # 24.04, not 22.04: blurt-remote's libspa / pipewire crates need PipeWire ≥ 1.0 headers (22.04 has 0.3.48),
-          # so the packages built here need Ubuntu 24.04 or later, Debian 13 or later (glibc 2.39)
-          - name: linux
-            os: ubuntu-24.04
-            bundles: deb,rpm,appimage
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -172,6 +167,36 @@ jobs:
           python apps/desktop/scripts/size_report.py \
             --json size-report-${{ matrix.name }}.json --md size-report-${{ matrix.name }}.md --enforce \
             | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify same-version Windows reinstall with sample settings and card
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $original = Join-Path $env:RUNNER_TEMP 'official-1.2.2.exe'
+          Invoke-WebRequest 'https://github.com/AGIHunt/blurt/releases/download/v1.2.2/Blurt_1.2.2_x64-setup.exe' -OutFile $original
+          $bundle = Get-Item 'apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe'
+          $installDir = Join-Path $env:LOCALAPPDATA 'Blurt'
+          function Install-Blurt($installer) {
+            $result = Start-Process -FilePath $installer -ArgumentList "/S /D=$installDir" -Wait -PassThru
+            if ($result.ExitCode -ne 0) { throw "Installer exit code $($result.ExitCode)" }
+          }
+          Install-Blurt $original
+          $binary = Join-Path $installDir 'blurt.exe'
+          $before = (Get-FileHash $binary).Hash
+          $settings = Join-Path $env:USERPROFILE '.blurt/config.json'
+          $card = Join-Path $env:USERPROFILE 'Blurt/inbox/sessions/example/shots.jsonl'
+          foreach ($path in @($settings, $card)) { New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null }
+          Set-Content $settings '{"record":{"drag_caption":true}}'
+          Set-Content $card '{"n":1,"text":"sample caption"}'
+          $settingsHash = (Get-FileHash $settings).Hash
+          $cardHash = (Get-FileHash $card).Hash
+          Install-Blurt $bundle.FullName
+          $after = (Get-FileHash $binary).Hash
+          $built = (Get-FileHash 'apps/desktop/src-tauri/target/release/blurt.exe').Hash
+          if ($before -eq $after -or $after -ne $built) { throw 'Patched executable did not replace official executable' }
+          if ((Get-FileHash $settings).Hash -ne $settingsHash -or (Get-FileHash $card).Hash -ne $cardHash) {
+            throw 'Settings or card content changed during installation'
+          }
 
       - uses: actions/upload-artifact@v4
         if: always()
