@@ -11,7 +11,7 @@ name: desktop
 # Nothing is signed or published: installers and reports are workflow artifacts.
 on:
   push:
-    branches: [main, fix/windows-caption-wrap-1.2.2]
+    branches: [main, personal/windows]
     paths:
       - "apps/desktop/**"
       - "web/apps/desktop/**"
@@ -61,7 +61,7 @@ jobs:
     name: ${{ matrix.name }}
     # Windows and Linux run only when the repo variable CROSS_PLATFORM_CI is 'true', or on a manual dispatch (a release's
     # installers: Actions → desktop → Run workflow on the release branch)
-    if: vars.CROSS_PLATFORM_CI == 'true' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/fix/windows-caption-wrap-1.2.2'
+    if: vars.CROSS_PLATFORM_CI == 'true' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/personal/windows'
     strategy:
       fail-fast: false
       matrix:
@@ -173,8 +173,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $original = Join-Path $env:RUNNER_TEMP 'official-1.2.2.exe'
-          Invoke-WebRequest 'https://github.com/AGIHunt/blurt/releases/download/v1.2.2/Blurt_1.2.2_x64-setup.exe' -OutFile $original
+          $version = (Get-Content -Raw 'apps/desktop/src-tauri/tauri.conf.json' | ConvertFrom-Json).version
+          $original = Join-Path $env:RUNNER_TEMP "official-$version.exe"
+          Invoke-WebRequest "https://github.com/AGIHunt/blurt/releases/download/v$version/Blurt_${version}_x64-setup.exe" -OutFile $original
           $bundle = Get-Item 'apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe'
           $installDir = Join-Path $env:LOCALAPPDATA 'Blurt'
           function Install-Blurt($installer) {
@@ -188,7 +189,7 @@ jobs:
           Install-Blurt $original
           $before = (Get-FileHash $binary).Hash
           Write-Host "Clean patch $expected; official $before"
-          if ($before -eq $expected) { throw 'Official 1.2.2 did not install over the sample baseline' }
+          if ($before -eq $expected) { throw "Official $version did not install over the sample baseline" }
           $settings = Join-Path $env:USERPROFILE '.blurt/config.json'
           $card = Join-Path $env:USERPROFILE 'Blurt/inbox/sessions/example/shots.jsonl'
           foreach ($path in @($settings, $card)) { New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null }
