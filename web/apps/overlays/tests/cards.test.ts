@@ -56,6 +56,13 @@ describe('the row under the island at every display scale', () => {
       expect(l.centres[0]).toBeCloseTo(css / 2, 5);
     });
   }
+  it('keeps a moved island at its relative position after a resize, leaving room for its drawer', () => {
+    expect(rowCentre(1600, 0, 0.25, 248)).toBe(400);
+    expect(rowCentre(1200, 0, 0.25, 248)).toBe(300);
+    expect(rowCentre(1200, 0, 0, 248)).toBe(248);
+    expect(rowCentre(1200, 0, 1, 248)).toBe(952);
+    expect(rowCentre(400, 0, 1, 248)).toBe(200);
+  });
   it('a window not laid out yet falls back to the screen, never to x = 0', () => {
     expect(rowCentre(0, 1600)).toBe(800);
     const l = cardRow([shot], rowCentre(0, 1600), rowBounds(1600));

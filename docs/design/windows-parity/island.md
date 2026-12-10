@@ -16,6 +16,8 @@ Windows 的岛 = Mac 在**没有刘海的屏幕**上画的那个胶囊（`Island
 「Windows 之前」= 本分支 2026-11-02 的 `web/apps/overlays/src/island.ts` / `island.css`、`apps/desktop/src-tauri/src/island.rs`
 （截图 `parity/island/before-*.jpg`）。
 
+个人 Windows 构建允许按住 Alt，沿屏幕上沿横拖胶囊，给原位置的应用按钮让出空间。松手后记住相对位置，给展开面板预留左右空间。唤出热区、卡片和备注气泡使用同一个横坐标。
+
 ## 0. 先修的 bug：卡片挂到屏幕左上角
 
 | 现象 | 原因 | 修法 | 结果 |

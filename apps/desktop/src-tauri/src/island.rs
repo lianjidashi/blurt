@@ -289,8 +289,8 @@ pub fn busy(app: &AppHandle, on: bool) {
     send(app, serde_json::json!({"op": "busy", "on": on}));
 }
 
-pub fn rect(app: &AppHandle) -> Option<Region> {
-    island(app).map(|i| i.rect())
+pub fn anchor(app: &AppHandle) -> Option<(i32, i32)> {
+    island(app).map(|i| i.anchor())
 }
 
 /// No capture exclusion (Linux; Windows before 2004, blurt_capture::winver): while a take covers the top of the
@@ -989,6 +989,8 @@ fn drag_out(app: &AppHandle, v: &Value, answer: impl Fn(&AppHandle, &str) + Clon
         .collect();
     let Some((session, card)) = cards.first().cloned() else { return false };
     let several = cards.len() > 1;
+    // Alt pressed before the mouse button selects the batch. Alt added later still means copy.
+    let all_at_start = v["allAtStart"].as_bool().unwrap_or(false);
     let mode = card_drag_mode();
     let picked: Vec<card_drop::DragCard> = cards
         .iter()
@@ -1070,7 +1072,7 @@ fn drag_out(app: &AppHandle, v: &Value, answer: impl Fn(&AppHandle, &str) + Clon
         }
         // Alt held as it was let go: a copy drag — the cards stay on their thread (the same group can go to a second
         // agent)
-        if dropped.alt {
+        if dropped.alt && !all_at_start {
             return answer(&app2, "cancel");
         }
         // taken: they leave their thread together (their files stay, History keeps them 7 days); one Undo puts back all

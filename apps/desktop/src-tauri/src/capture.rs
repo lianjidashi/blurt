@@ -834,8 +834,8 @@ fn append_line(session: &Path, line: &Value) {
 
 /// Just under the island, centred: where the note bubble opens.
 fn island_anchor(app: &AppHandle) -> Region {
-    let r = island::rect(app).unwrap_or(Region::new(0, 0, 1920, 600));
-    Region::new(r.x + r.w as i32 / 2 - 1, r.y + 64, 2, 2)
+    let (x, y) = island::anchor(app).unwrap_or((960, 0));
+    Region::new(x - 1, y + 64, 2, 2)
 }
 
 // ------------------------------------------------------------------ snaps

@@ -467,7 +467,8 @@ pub struct Island<R: Runtime> {
     at: Arc<Mutex<(Region, f64)>>,
     /// kept at a place of its own (Linux, out of a recorded area): not re-placed with the screen
     pinned: Arc<AtomicBool>,
-    /// the top-middle hot zone brings the island out (set_peek)
+    centre: Arc<Mutex<f64>>,
+    /// the top-edge hot zone brings the island out (set_peek)
     peek: Arc<AtomicBool>,
 }
 
@@ -490,9 +491,14 @@ pub fn island<R: Runtime>(app: &AppHandle<R>, cfg: &OverlayConfig) -> tauri::Res
     // nothing on the island (no open body, toast, take, voice note, dictation, menu or panel): it may move screens
     let idle = Arc::new(AtomicBool::new(true));
     let i2 = idle.clone();
+    let centre = Arc::new(Mutex::new(0.5));
+    let centre2 = centre.clone();
     listeners.push(listen_from(app, ev::HIT_RECTS, label, move |v| {
         if let Ok(r) = serde_json::from_value::<Vec<CssRect>>(v["rects"].clone()) {
             *r2.lock().unwrap() = r;
+        }
+        if let Some(x) = v["centre"].as_f64() {
+            *centre2.lock().unwrap() = x.clamp(0.0, 1.0);
         }
         i2.store(v["idle"].as_bool().unwrap_or(false), Ordering::SeqCst);
     }));
@@ -518,8 +524,8 @@ pub fn island<R: Runtime>(app: &AppHandle<R>, cfg: &OverlayConfig) -> tauri::Res
     let at = Arc::new(Mutex::new((at, scale)));
     let pinned = Arc::new(AtomicBool::new(false));
     let peek = Arc::new(AtomicBool::new(true));
-    spawn_hit_tester(app.clone(), window.clone(), rects, alive.clone(), at.clone(), Follow { idle, pinned: pinned.clone(), peek: peek.clone() });
-    Ok(Arc::new(Island { app: app.clone(), window, sticky, listeners: Mutex::new(listeners), alive, at, pinned, peek }))
+    spawn_hit_tester(app.clone(), window.clone(), rects, alive.clone(), at.clone(), Follow { centre: centre.clone(), idle, pinned: pinned.clone(), peek: peek.clone() });
+    Ok(Arc::new(Island { app: app.clone(), window, sticky, listeners: Mutex::new(listeners), alive, at, pinned, peek, centre }))
 }
 
 /// The island's input region: its drawn rects (CSS px = GDK's logical px), the rest of the window passes clicks on.
@@ -540,6 +546,7 @@ fn input_shape<R: Runtime>(w: &WebviewWindow<R>, rects: &[CssRect]) {
 }
 
 struct Follow {
+    centre: Arc<Mutex<f64>>,
     idle: Arc<AtomicBool>,
     pinned: Arc<AtomicBool>,
     peek: Arc<AtomicBool>,
@@ -611,7 +618,7 @@ fn spawn_hit_tester<R: Runtime>(
                 // pointer that has stopped moving: say it from here too
                 let _ = app.emit_to(Kind::Island.label(), ev::ISLAND, json!({"op": "hover", "x": cx, "y": cy, "out": !over}));
             }
-            let mid = region.w as f64 / s / 2.0;
+            let mid = region.w as f64 / s * *follow.centre.lock().unwrap();
             let in_peek = follow.peek.load(Ordering::SeqCst) && (cx - mid).abs() < PEEK.0 / 2.0 && (0.0..PEEK.1).contains(&cy);
             match (in_peek, peek_since) {
                 (true, None) => peek_since = Some(Instant::now()),
@@ -687,6 +694,12 @@ impl<R: Runtime> Island<R> {
     /// rest: there the top edge is the apps' own (a browser's tabs), not a menu bar as on the Mac.
     pub fn set_peek(&self, on: bool) {
         self.peek.store(on, Ordering::SeqCst);
+    }
+
+    /// Top edge at the horizontally placed island, in physical screen pixels.
+    pub fn anchor(&self) -> (i32, i32) {
+        let at = self.rect();
+        (at.x + (at.w as f64 * *self.centre.lock().unwrap()).round() as i32, at.y)
     }
 
     /// The island's area on the desktop (physical px).

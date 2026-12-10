@@ -126,6 +126,21 @@ const HELLO_MS = 2800;
 const PEEK_W = 150; // brought out by the hot zone with nothing to say
 const OPEN_W = 480;
 const MAX_H = 420;
+const positionKey = 'blurt.island.horizontalPosition';
+let position = 0.5;
+try {
+  const saved = Number(localStorage.getItem(positionKey) ?? '0.5');
+  if (Number.isFinite(saved) && saved >= 0 && saved <= 1) position = saved;
+} catch { /* Storage is optional. */ }
+const stageWidth = () => stage.clientWidth || innerWidth || screen.width;
+// Leave room for the expanded drawer even when the user moves the collapsed pill.
+const islandCentre = () => rowCentre(stageWidth(), screen.width, position, OPEN_W / 2 + 8);
+function placeIsland() {
+  stage.style.setProperty('--island-x', islandCentre() + 'px');
+}
+placeIsland();
+let movingIsland = false;
+
 // the capsule's width while live text hangs under it: the panel's own (IslandLayout.livePanelMinWidth), so the pair
 // reads as one island with its lower half, the same edges and corners (the Mac's 292 sits under a notch's proportions;
 // a free-floating capsule 48 px narrower than its panel read as two widgets — windows-parity/island.md)
@@ -756,7 +771,7 @@ function drawerHtml() {
   return `<div class="dhead"><span class="dtitle left">${esc(t(ext ? 'island.ext.title' : 'island.drawer.drop_title'))}</span></div><div class="list">${drawerRows()}</div>`;
 }
 
-const dropCount = () => (dragging ? withSelection(dragging).length : cardCount());
+const dropCount = () => (dragging?.drag?.group.length ?? cardCount());
 
 function bodyHtml() {
   if (drawer) return drawerHtml();
@@ -1164,6 +1179,58 @@ addEventListener('keydown', (e) => {
 // WebKitGTK (Linux) sends no click when the pressed element was drawn again before the release (WebView2 sends it to
 // what both have in common): a press and a release on the same action, with no click right after, is that click
 let pressA: string | null = null;
+// Capture at the stage so the gesture wins over a button press and its synthetic click.
+let suppressMoveClick = false;
+stage.addEventListener('click', (e) => {
+  if (suppressMoveClick) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+}, true);
+stage.addEventListener('pointerdown', (e) => {
+  suppressMoveClick = false;
+  const target = e.target as Element;
+  if (!e.isPrimary || e.button !== 0 || !e.altKey || !(target === hot || island.contains(target))) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  clearTimeout(hoverTimer);
+  pressA = null;
+  const initial = position;
+  const offset = e.clientX - islandCentre();
+  movingIsland = true;
+  suppressMoveClick = true;
+  stage.setPointerCapture(e.pointerId);
+  reportHits(true);
+  const move = (ev: PointerEvent) => {
+    if (ev.pointerId !== e.pointerId) return;
+    const width = stageWidth();
+    if (!width) return;
+    position = rowCentre(width, width, (ev.clientX - offset) / width, OPEN_W / 2 + 8) / width;
+    placeIsland();
+    layoutCards(true);
+    reportHits();
+  };
+  const end = (ev: PointerEvent) => {
+    if (ev.pointerId !== e.pointerId) return;
+    stage.removeEventListener('pointermove', move);
+    stage.removeEventListener('pointerup', end);
+    stage.removeEventListener('lostpointercapture', end);
+    if (ev.type === 'pointerup') {
+      move(ev);
+      try { localStorage.setItem(positionKey, String(position)); } catch { /* session only */ }
+    } else {
+      position = initial;
+      placeIsland();
+      layoutCards(true);
+    }
+    movingIsland = false;
+    setTimeout(() => { suppressMoveClick = false; }, 0);
+    reportHits(true);
+  };
+  stage.addEventListener('pointermove', move);
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('lostpointercapture', end);
+}, true);
 island.addEventListener('pointerdown', (e) => (pressA = (e.target as HTMLElement).closest<HTMLElement>('[data-a]')?.dataset.a ?? null), true);
 island.addEventListener(
   'pointerup',
@@ -1507,9 +1574,10 @@ function deleteCards(ls: Live[]) {
   });
 }
 
-function fileCard(l: Live, target: string) {
-  fileCards(withSelection(l), target);
+function dragGroup(l: Live, all: boolean) {
+  return all ? hanging().filter((x) => x.phase === 'hang').sort((a, b) => (a.card.wall ?? 0) - (b.card.wall ?? 0)) : withSelection(l);
 }
+const transferable = (c: Card) => !c.missing && !!(c.file || c.ref || (isVoice(c) && c.text?.trim()));
 
 /** Cards filed together (one card, or a Ctrl-click selection): onto a project, Unassigned, or Organize. A project
  *  whose folder is gone takes nothing — the cards stay, and the island offers Locate… (MissingFolder.warn). */
@@ -1613,7 +1681,7 @@ interface Live {
   swing: Pendulum;
   fresh: boolean; // not placed yet: put at its slot at once, never slid in from the window's edge
   fromX?: number; // a fly-in from where it was taken: its x starts there
-  drag?: { ox: number; oy: number; px: number; py: number; moved: boolean };
+  drag?: { ox: number; oy: number; px: number; py: number; moved: boolean; group: Live[] };
   fall?: { vy: number; y: number; spin: number; a: number; o: number };
   pullT0?: number;
   justDragged?: boolean;
@@ -2003,7 +2071,7 @@ function layoutCards(snapX = false) {
   const W = stage.clientWidth || innerWidth || screen.width;
   row = cardRow(
     cards.map((l) => l.w),
-    rowCentre(stage.clientWidth || innerWidth, screen.width),
+    islandCentre(),
     rowBounds(W),
     { scroll: scrollX },
   );
@@ -2061,7 +2129,7 @@ const inZone = (z: { l: number; r: number; t: number; b: number }, x: number, y:
 function startDrag(l: Live, e: PointerEvent) {
   if (e.button !== 0 || (e.target as HTMLElement).closest('.x') || l.phase !== 'hang') return;
   const r = l.face.getBoundingClientRect();
-  l.drag = { ox: e.clientX - r.left, oy: e.clientY - r.top, px: e.clientX, py: e.clientY, moved: false };
+  l.drag = { ox: e.clientX - r.left, oy: e.clientY - r.top, px: e.clientX, py: e.clientY, moved: false, group: dragGroup(l, e.altKey) };
   l.face.setPointerCapture(e.pointerId);
   const end = () => {
     l.face.removeEventListener('pointermove', move);
@@ -2097,8 +2165,7 @@ function startDrag(l: Live, e: PointerEvent) {
     // out of the island's zone and off the cards' band: the system's own drag takes the picture on to another app
     const band = islandBottom() + BELOW + 84 + 30;
     const offRow = ev.clientY > band || ev.clientX < row.span[0] - 24 || ev.clientX > row.span[1] + 24;
-    const leaves = (x: Live) => !!(x.card.file || (isVoice(x.card) && x.card.text));
-    if (leaves(l) && !near && offRow && !targetAt(ev.clientX, ev.clientY)) {
+    if (transferable(l.card) && !near && offRow && !targetAt(ev.clientX, ev.clientY)) {
       l.face.releasePointerCapture(ev.pointerId);
       end();
       l.drag = undefined;
@@ -2106,10 +2173,8 @@ function startDrag(l: Live, e: PointerEvent) {
       stage.classList.remove('dragging');
       drawer = null;
       lastBody = '';
-      // a picked card takes the whole selection with it, in its order (drag-drop.md §2); any other card goes alone
-      const group = [l, ...withSelection(l).filter((x) => x !== l && x.phase === 'hang' && leaves(x))];
-      const ordered = selection.has(l.key) ? withSelection(l).filter((x) => group.includes(x)) : group;
-      for (const x of group) {
+      const ordered = d.group.filter((x) => (x === l || x.phase === 'hang') && transferable(x.card));
+      for (const x of ordered) {
         x.phase = 'out'; // it went with the drag: shown again only if the drop is cancelled
         x.el.classList.remove('dragging');
         x.el.style.visibility = 'hidden';
@@ -2124,6 +2189,7 @@ function startDrag(l: Live, e: PointerEvent) {
       reportHits(true);
       void host.emit(EV.action, {
         action: 'card.dragout',
+        allAtStart: e.altKey,
         ...cardRef(l.card),
         ...(refs.length > 1 ? { cards: refs } : {}),
         ...(caption ? { caption } : {}),
@@ -2141,7 +2207,7 @@ function startDrag(l: Live, e: PointerEvent) {
     if (!d?.moved) return; // a click: the click handler copies (deferred) or edits
     l.justDragged = true;
     setTimeout(() => (l.justDragged = false), 50);
-    const target = targetAt(ev.clientX, ev.clientY);
+    const target = ev.type === 'pointerup' ? targetAt(ev.clientX, ev.clientY) : null;
     dragging = null;
     stage.classList.remove('dragging');
     drawer = null;
@@ -2150,7 +2216,7 @@ function startDrag(l: Live, e: PointerEvent) {
     l.el.classList.remove('dragging');
     if (target) {
       l.phase = 'hang';
-      fileCard(l, target);
+      fileCards(d.group.filter((x) => x.phase === 'hang'), target);
     } else {
       // dropped on nothing: back where it hung, a thread drops again and takes it
       backOnThread(l);
@@ -2387,7 +2453,7 @@ function reportZone() {
   const r = island.getBoundingClientRect();
   const shown = island.classList.contains('shown');
   const w = Math.max(r.width, PILL_MIN_W);
-  const notch = shown ? { x: r.left, y: r.top, w: r.width, h: r.height } : { x: innerWidth / 2 - w / 2, y: TOP, w, h: PILL_H };
+  const notch = shown ? { x: r.left, y: r.top, w: r.width, h: r.height } : { x: islandCentre() - w / 2, y: TOP, w, h: PILL_H };
   const round = (b: { x: number; y: number; w: number; h: number }) => ({ x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) });
   const zone = { notch: round(notch), drawer: drawer === 'drop' && ext ? round({ x: r.left, y: r.top, w: r.width, h: r.height }) : null };
   const z = JSON.stringify(zone);
@@ -2483,7 +2549,7 @@ function step(now: number) {
     if (l.phase === 'pull' && l.pullT0 !== undefined) {
       const k = starved ? 1 : Math.min(1, (now - l.pullT0) / 450);
       const e = k * k * k; // ease-in
-      const cx = rowCentre(stage.clientWidth || innerWidth, screen.width);
+      const cx = islandCentre();
       const cy = TOP + PILL_H / 2;
       const x0 = l.x.value;
       const y0 = base + l.y.value;
@@ -2589,7 +2655,7 @@ function step(now: number) {
       selPill.dataset.t = txt;
     }
     const tallest = Math.max(84, ...hanging().map((l) => l.h));
-    selPill.style.transform = `translate(${Math.round(rowCentre(stage.clientWidth || innerWidth, screen.width) - selPill.offsetWidth / 2)}px, ${Math.round(base + tallest + 12)}px)`;
+    selPill.style.transform = `translate(${Math.round(islandCentre() - selPill.offsetWidth / 2)}px, ${Math.round(base + tallest + 12)}px)`;
     if (now < selCopiedUntil + 50) moving = true;
   }
   const showHint = now < hintUntil && down > 0.9 && hanging().length > 0 && !dragging && !selection.size;
@@ -2640,6 +2706,7 @@ setTimeout(breeze, 10000);
 
 // --- the window changed size (RDP reconnect, a display-scale change, another monitor): the row moves at once
 function onResize() {
+  placeIsland();
   layoutCards(true);
   render();
   reportHits(true);
@@ -2663,7 +2730,7 @@ function reportHits(force = false) {
     const r = v ? Math.min(b.right, v[1]) : b.right;
     if (r - l > 0 && b.height) rects.push({ x: Math.floor(l), y: Math.floor(b.top), w: Math.ceil(r - l), h: Math.ceil(b.height) });
   };
-  if (dragging) rects.push({ x: 0, y: 0, w: innerWidth, h: innerHeight });
+  if (dragging || movingIsland) rects.push({ x: 0, y: 0, w: innerWidth, h: innerHeight });
   else {
     if (island.classList.contains('shown')) add(island);
     // Linux: another app's drag is on the island — the island, its drawer and a margin keep it (the catcher's area)
@@ -2693,12 +2760,13 @@ function reportHits(force = false) {
   }
   // nothing showing: the window may follow the pointer to another screen (Island.swift poll)
   const idle =
-    !open && !drawer && !toastNow && !S.recording && !S.voice && !S.dictation && !dragging && menuEl.hidden && panelEl.hidden && previewEl.hidden;
+    !open && !drawer && !toastNow && !S.recording && !S.voice && !S.dictation && !dragging && !movingIsland && menuEl.hidden && panelEl.hidden && previewEl.hidden;
   reportZone();
-  const s = JSON.stringify(rects) + idle;
+  const centre = islandCentre() / (stageWidth() || 1);
+  const s = JSON.stringify([rects, idle, centre]);
   if (s !== lastHits || force) {
     lastHits = s;
-    void host.emit(EV.hitRects, { rects, idle });
+    void host.emit(EV.hitRects, { rects, idle, centre });
   }
 }
 menuEl.addEventListener('pointerover', () => reportHits());
@@ -2878,7 +2946,7 @@ function placePanel() {
   const top = islandBottom() + band + 12;
   const W = stage.clientWidth || innerWidth;
   const w = panelEl.offsetWidth;
-  panelEl.style.transform = `translate(${Math.round(Math.max(8, (W - w) / 2))}px, ${Math.round(top)}px)`;
+  panelEl.style.transform = `translate(${Math.round(Math.max(8, Math.min(W - w - 8, islandCentre() - w / 2)))}px, ${Math.round(top)}px)`;
   panelEl.style.maxHeight = `${Math.max(200, (stage.clientHeight || innerHeight) - top - 12)}px`;
 }
 
@@ -3148,6 +3216,8 @@ panelEl.addEventListener('pointerdown', (e) => {
   const tt = panelTile(e.target as Element);
   if (!tt || e.button !== 0 || (e.target as HTMLElement).closest('[data-t]') || !panel) return;
   const seg = panel.seg;
+  const lead = seg === 'hanging' ? liveOf(tt.c) : undefined;
+  const group = lead ? dragGroup(lead, e.altKey) : [];
   const tEl = (e.target as HTMLElement).closest<HTMLElement>('.ptile')!;
   const r0 = tEl.getBoundingClientRect();
   const start = { x: e.clientX, y: e.clientY, ox: e.clientX - r0.left, oy: e.clientY - r0.top };
@@ -3186,27 +3256,29 @@ panelEl.addEventListener('pointerdown', (e) => {
     highlight(ev.clientX, ev.clientY);
     const pr = panelEl.getBoundingClientRect();
     const outside = !near && !inZone({ l: pr.left, r: pr.right, t: pr.top, b: pr.bottom }, ev.clientX, ev.clientY);
-    if (outside && (tt.c.file || (isVoice(tt.c) && tt.c.text))) {
+    if (outside && transferable(tt.c)) {
       // off the panel: the system's own drag takes it on to another app
       tEl.releasePointerCapture(ev.pointerId);
       end();
       tileDragged = true;
       reportHits(true);
-      void host.emit(EV.action, { action: 'card.dragout', ...cardRef(tt.c), ...dragImage(tt.c, tEl, { ox: start.ox, oy: start.oy }) });
+      const refs = group.filter((x) => x.phase === 'hang' && transferable(x.card)).map((x) => cardRef(x.card));
+      void host.emit(EV.action, { action: 'card.dragout', ...cardRef(tt.c), cards: refs, allAtStart: !!lead && e.altKey,
+        ...dragImage(tt.c, tEl, { ox: start.ox, oy: start.oy }, refs.length || 1) });
     }
   };
   const up = (ev: PointerEvent) => {
     end();
     if (!moved) return;
     tileDragged = true;
-    const target = targetAt(ev.clientX, ev.clientY);
+    const target = ev.type === 'pointerup' ? targetAt(ev.clientX, ev.clientY) : null;
     if (drawer === 'drop') {
       drawer = null;
       open = false;
       lastBody = '';
     }
     const l = liveOf(tt.c);
-    if (target && l) fileCards([l], target);
+    if (target && l) fileCards(group.filter((x) => x.phase === 'hang'), target);
     render();
     setTimeout(renderPanel, 30);
   };

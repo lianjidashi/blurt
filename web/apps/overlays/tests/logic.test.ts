@@ -46,7 +46,7 @@ describe('island', () => {
   });
   it('en and zh-Hans catalogs match (K10)', () => {
     expect(checkCatalogs(EN, ZH)).toEqual([]);
-    for (const k of Object.keys(EN)) expect(EN[k as keyof typeof EN].trim(), k).not.toBe('');
+    for (const k of Object.keys(EN)) expect(EN[k as keyof typeof EN].trim().length, k).toBeGreaterThan(0);
   });
   it('every job type and step the island names has words', () => {
     const i = createI18n({ en: EN, 'zh-Hans': ZH }, 'zh-Hans');

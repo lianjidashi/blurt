@@ -33,7 +33,7 @@
 .glow {
   position: absolute;
   top: 14px;
-  left: 50%;
+  left: var(--island-x, 50%);
   width: 120px;
   height: 30px;
   transform: translateX(-50%);
@@ -67,7 +67,7 @@
 .island {
   position: absolute;
   top: 6px;
-  left: 50%;
+  left: var(--island-x, 50%);
   width: 120px;
   height: 30px;
   transform: translate(-50%, -44px) scale(0.96);
@@ -100,7 +100,7 @@
 .island-hot {
   position: absolute;
   top: 0;
-  left: 50%;
+  left: var(--island-x, 50%);
   height: 6px;
   transform: translateX(-50%);
   z-index: 2;
@@ -1303,7 +1303,7 @@ button.row:hover::before,
 .live {
   position: absolute;
   top: 42px;
-  left: 50%;
+  left: var(--island-x, 50%);
   transform: translate(-50%, -6px);
   opacity: 0;
   pointer-events: none;
@@ -1377,10 +1377,10 @@ button.row:hover::before,
    glass, 12.5 medium at 92 % white, 160–560 wide, the newest words kept (the line is cut at its head) */
 .caption {
   position: absolute;
-  left: 50%;
+  left: var(--island-x, 50%);
   box-sizing: border-box;
   min-width: 160px;
-  max-width: 560px;
+  max-width: min(560px, calc(2 * var(--island-x, 50%) - 8px), calc(200% - 2 * var(--island-x, 50%) - 8px));
   height: 28px;
   padding: 0 14px;
   display: flex;

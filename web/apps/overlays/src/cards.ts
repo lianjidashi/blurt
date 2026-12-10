@@ -84,9 +84,10 @@ export function visibleIn(left: number, right: number, l: RowLayout): number {
 
 /** The island's centre in the window: the stage's middle (the island is CSS-centred on it). A window not laid out
  *  yet (0 wide) falls back to the screen's, never to 0 — that hung the row at the window's left edge. */
-export function rowCentre(stageWidth: number, fallback: number): number {
+export function rowCentre(stageWidth: number, fallback: number, fraction = 0.5, margin = 0): number {
   const w = stageWidth > 0 ? stageWidth : fallback;
-  return w > 0 ? w / 2 : 0;
+  const inset = Math.min(w / 2, margin);
+  return Math.max(inset, Math.min(w - inset, w * fraction));
 }
 
 /** Where the row may go: the window less EDGE each side. */

@@ -425,16 +425,16 @@ fn show_card(app: &AppHandle, text: &str) {
         let _ = app.emit_to(label, overlay::ev::NOTE, json!({"op": "text", "text": text}));
         return;
     }
-    let Some(isl) = island::rect(app) else { return };
+    let Some((ix, iy)) = island::anchor(app) else { return };
     let scale = app
         .available_monitors()
         .ok()
-        .and_then(|ms| ms.into_iter().find(|m| m.position().x <= isl.x && isl.x < m.position().x + m.size().width as i32))
+        .and_then(|ms| ms.into_iter().find(|m| m.position().x <= ix && ix < m.position().x + m.size().width as i32))
         .map_or(1.0, |m| m.scale_factor());
     let w = ((CARD_W + 2.0 * SHADOW_ROOM) * scale).round() as u32;
     // under the island — and under the hanging cards while they are down (the island page says where they end)
-    let top = island::below_cards(app).unwrap_or(isl.y + (42.0 * scale) as i32);
-    let at = blurt_capture::Region::new(isl.x + isl.w as i32 / 2 - w as i32 / 2, top, w, (120.0 * scale) as u32);
+    let top = island::below_cards(app).unwrap_or(iy + (42.0 * scale) as i32);
+    let at = blurt_capture::Region::new(ix - w as i32 / 2, top, w, (120.0 * scale) as u32);
     let mut params = std::collections::BTreeMap::new();
     params.insert("text", text.to_string());
     let cfg = capture::overlay_config();
