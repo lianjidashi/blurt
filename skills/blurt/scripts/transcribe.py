@@ -3309,7 +3309,7 @@ def transcribe_shots(session: Path, a) -> None:
     if todo:
         with AsrSlot(limits()["max_concurrent"]):
             backend = make_backend(name, a, "batch")
-            workers = 1 if name in LOCAL else a.concurrency
+            workers = 1 if name in LOCAL or name == "volcengine" else a.concurrency
             for n, rec, wav in todo:
                 results, _, _ = transcribe_track(load_audio(wav), backend, name, workers, quiet=True)
                 said = " ".join(r[2] for r in sorted(results, key=lambda r: r[0]) if r[2]).strip()
@@ -3363,7 +3363,7 @@ def cmd_run(a):
     with AsrSlot(limits()["max_concurrent"]):
         t0 = time.time()
         backend = make_backend(name, a, "batch")
-        workers = 1 if name in LOCAL else a.concurrency
+        workers = 1 if name in LOCAL or name == "volcengine" else a.concurrency
         # Blurt's native recorder writes the mic as track 0 and, with --system-audio, what the Mac played as track 1.
         # Transcribing them apart labels who spoke: the user ("mic") or the call / demo ("system").
         duration = speech = blank = 0.0

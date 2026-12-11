@@ -783,7 +783,13 @@ export function ModelsPane({ status, onToast }: { status: AppStatus; onToast: (m
     if (!s.has_key) return S('models.service.no_key');
     const used = usesOf(s, sum?.routes ?? {}, jobsHere.map((j) => j.job), models);
     const p = textPreset(s.preset);
-    const parts = [used.length ? S('models.service.uses', listIn(used.map(jobTitle), lang())) : S('models.service.unused')];
+    const titles = used.map(jobTitle);
+    if (win && s.preset === 'volcengine-speech' && asr?.auto === false) {
+      for (const purpose of ['batch', 'note'] as const) {
+        if (asr.selected?.[purpose] === 'volcengine-seedasr') titles.push(S(`speech.purpose.${purpose}`));
+      }
+    }
+    const parts = [titles.length ? S('models.service.uses', listIn(titles, lang())) : S('models.service.unused')];
     if (p && isCustom(p)) parts.push(hostOf(s.base_url ?? ''));
     else if (p && isRegional(p)) {
       const r = s.region ?? endpointOf(p, null)?.region;

@@ -277,7 +277,7 @@ function snapNote() {
   const v0 = editMode ? 'none' : (params.get('voice') ?? 'nomic');
   const manual = v0 === 'manual';
   let manualUsed = false;
-  let altPending = false;
+  let altDownAt: number | null = null;
   let listening = v0 === 'listen';
   // Edit Note: the note as it was opened (NoteEdit), its voice to play, a re-record
   const openedTyped = params.get('typed') || null;
@@ -988,7 +988,7 @@ function snapNote() {
     'keydown',
     (e) => {
       if (closed) return;
-      if (!e.repeat) altPending = e.code === 'AltRight' && !e.shiftKey && !e.metaKey && !e.ctrlKey && canStartManual();
+      if (!e.repeat) altDownAt = e.code === 'AltRight' && !e.shiftKey && !e.metaKey && !e.ctrlKey && canStartManual() ? e.timeStamp : null;
       if (e.key === 'Alt') e.preventDefault(); // Alt-drag draws an ellipse: never the window's menu
       const k = keyOf(e);
       const st = { ...keyState(), composing: composing || e.isComposing || e.keyCode === 229 };
@@ -1030,12 +1030,13 @@ function snapNote() {
     render();
   }
   field.addEventListener('input', onInput);
-  addEventListener('pointerdown', () => { altPending = false; }, true);
+  addEventListener('pointerdown', () => { altDownAt = null; }, true);
   addEventListener('keyup', (e) => {
-    if (e.code === 'AltRight' && altPending) {
-      altPending = false;
+    if (e.code === 'AltRight' && altDownAt !== null) {
+      const tapped = e.timeStamp - altDownAt < 500;
+      altDownAt = null;
       e.preventDefault();
-      startManual();
+      if (tapped) startManual();
     }
     if (e.key === 'Alt') e.preventDefault(); // (its release would put the window in menu mode)
   });
@@ -1043,7 +1044,7 @@ function snapNote() {
   // ---- leaving: another app taking over saves a moment later (it never floats, or listens, over every app)
   let resign = 0;
   addEventListener('blur', () => {
-    altPending = false;
+    altDownAt = null;
     clearTimeout(resign);
     resign = window.setTimeout(() => {
       if (!document.hasFocus()) commit();
