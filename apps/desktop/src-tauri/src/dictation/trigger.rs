@@ -110,17 +110,19 @@ pub enum Key {
     RightAlt,
     /// either Alt — left or right, whichever is tapped alone
     EitherAlt,
+    Disabled,
 }
 
 impl Key {
     /// Pickers list the default first.
-    pub const ALL: [Key; 2] = [Key::RightAlt, Key::EitherAlt];
+    pub const ALL: [Key; 3] = [Key::RightAlt, Key::EitherAlt, Key::Disabled];
 
     /// `record.dictation.key`, in the Mac's words so one settings file reads the same on both: `right_option`,
     /// `either_option` (`right_alt` / `either_alt` too). `fn`, the Mac's default, is right Alt here.
     pub fn from_config(s: &str) -> Option<Key> {
         match s {
             "right_option" | "right_alt" | "fn" => Some(Key::RightAlt),
+            "disabled" => Some(Key::Disabled),
             "either_option" | "either_alt" => Some(Key::EitherAlt),
             _ => None,
         }
@@ -130,6 +132,7 @@ impl Key {
         match self {
             Key::RightAlt => "right_option",
             Key::EitherAlt => "either_option",
+            Key::Disabled => "disabled",
         }
     }
 
@@ -138,6 +141,7 @@ impl Key {
         match self {
             Key::RightAlt => &[vk::RMENU],
             Key::EitherAlt => &[vk::LMENU, vk::RMENU],
+            Key::Disabled => &[],
         }
     }
 
@@ -1269,6 +1273,14 @@ mod tests {
             Some(Key::EitherAlt)
         );
         assert_eq!(Mode::from_config("hold"), Some(Mode::Hold));
+    }
+
+    #[test]
+    fn disabled_key_leaves_alt_to_other_apps() {
+        assert_eq!(Key::from_config("disabled"), Some(Key::Disabled));
+        assert!(Key::Disabled.codes().is_empty());
+        let mut t = DictationTrigger::new(Key::Disabled, Mode::Auto);
+        assert!(t.run("ralt-down@0 ralt-up@120").is_empty());
     }
 
     // MARK: auto mode (tap = hands-free, hold = push-to-talk)

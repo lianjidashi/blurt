@@ -375,6 +375,9 @@ LIVE: dict = {}  # {"proc": the live.py process of the current take}
 
 
 def live_enabled(cfg: dict | None = None) -> bool:
+    asr = global_config().get("asr") or {}
+    if asr.get("auto") is False and (asr.get("models") or {}).get("batch") == "volcengine-seedasr":
+        return False  # the selected cloud recognizer transcribes the finished recording
     return (cfg if cfg is not None else global_config().get("record", {})).get("live") is not False \
         and (Path(__file__).parent / "live.py").exists() and uv_bin() is not None
 

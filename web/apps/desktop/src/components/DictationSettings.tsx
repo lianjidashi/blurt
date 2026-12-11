@@ -107,7 +107,7 @@ export function DictationPane({ cfg, save, goModels, goTranslate, keyOf, portalK
   const pair = useAutoPair(cfg.lang);
   const set = (patch: Record<string, unknown>) => save({ record: { dictation: { ...d, ...patch } } });
   // record.dictation.* as dictation/prefs.rs reads it (the Mac's keys; the engine reloads them when the file changes)
-  const key = d.key === 'either_option' ? 'either_option' : 'right_option';
+  const key = d.key === 'disabled' ? 'disabled' : d.key === 'either_option' ? 'either_option' : 'right_option';
   const portal = portalKey !== null;
   // the key as a sentence names it ("the right Alt key", or GNOME's "Menu")
   const keyInline = portal ? S('dictation.key.portal.inline', portalKey || S('dictation.key.portal.unset')) : S(`dictation.key.${key}.inline`);
@@ -187,7 +187,7 @@ export function DictationPane({ cfg, save, goModels, goTranslate, keyOf, portalK
       )}
       <Group id="dictation.main" title="">
         <Toggle id="dictation.enable" on={on} set={(v) => set({ enabled: v ? undefined : false })}
-          detail={on ? undefined : S('dictation.enable.off_detail', keyInline)} />
+          detail={on || key === 'disabled' ? undefined : S('dictation.enable.off_detail', keyInline)} />
         {/* off: the rows stay where they are, dimmed (the Mac's .disabled(!enabled)) — the page doesn't reshuffle */}
         {(
           <div className={`st-set ${on ? '' : 'off'}`} inert={!on}>
@@ -198,23 +198,23 @@ export function DictationPane({ cfg, save, goModels, goTranslate, keyOf, portalK
               </Row>
             ) : (
               <Row id="dictation.key" detail={key === 'either_option' ? S('dictation.settings.either_hint') : undefined}>
-                <Popup label={S('dictation.settings.key')} value={key} choices={[['right_option', S('dictation.key.right_option')], ['either_option', S('dictation.key.either_option')]]}
+                <Popup label={S('dictation.settings.key')} value={key} choices={[['right_option', S('dictation.key.right_option')], ['either_option', S('dictation.key.either_option')], ['disabled', S('dictation.key.disabled')]]}
                   onChange={(v) => set({ key: v })} />
               </Row>
             )}
-            <Row id="dictation.mode" detail={S(`dictation.mode.${mode}.detail`, keyInline)} help={modeHelp}>
+            {key !== 'disabled' && <Row id="dictation.mode" detail={S(`dictation.mode.${mode}.detail`, keyInline)} help={modeHelp}>
               <Popup label={S('dictation.settings.mode')} value={mode} choices={(['auto', 'tap', 'hold'] as const).map((m) => [m, S(`dictation.mode.${m}`)] as [string, string])}
                 onChange={(v) => set({ mode: v })} />
-            </Row>
+            </Row>}
             {!portal && <Row id="dictation.cancel_key">
               <Popup label={S('dictation.settings.cancel_key')} value={cancelKey}
                 choices={[['esc', S('dictation.settings.cancel_key.default', 'Esc')], ['ctrl_esc', 'Ctrl+Esc'], ['shift_esc', 'Shift+Esc']]}
                 onChange={(v) => set({ cancel_key: v === 'esc' ? undefined : v })} />
             </Row>}
             {/* a Toggle with the Mac's ⓘ (tap to check, double-tap to send) */}
-            <Row id="dictation.double_tap" detail={S('dictation.settings.double_tap.key', keyInline)} help={S('dictation.settings.double_tap.help')}>
+            {key !== 'disabled' && <Row id="dictation.double_tap" detail={S('dictation.settings.double_tap.key', keyInline)} help={S('dictation.settings.double_tap.help')}>
               <Switch on={doubleTap} label={S('dictation.settings.double_tap')} set={(v) => set({ double_tap_send: v ? undefined : false })} />
-            </Row>
+            </Row>}
             {!portal && <Row id="dictation.modifier_tap">
               <Popup label={S('dictation.settings.modifier_tap')} value={tap} choices={[['double', S('dictation.mode.modifier.double')], ['single', S('dictation.mode.modifier.single')]]}
                 onChange={(v) => set({ modifier_tap: v === 'double' ? undefined : v, modifier_tap_shift: undefined, modifier_tap_command: undefined })} />
@@ -813,14 +813,16 @@ export function ModelsPane({ status, onToast }: { status: AppStatus; onToast: (m
   };
   const purposeRow = (p: 'batch' | 'note', icon: 'film' | 'mic') => {
     const now = asr?.selected?.[p];
-    const here = (asr?.models ?? []).filter((m) => m.installed && m.runs_here !== false && m.local !== false);
+    const here = (asr?.models ?? []).filter((m) => m.local !== false
+      ? m.installed && m.runs_here !== false
+      : win && m.id === 'volcengine-seedasr' && connected.has('volcengine-speech') && models?.cloud_allowed === true);
     // a hand-picked model that isn't here (any more) stays the pop-up's value, said as None (the Mac's ModelPopUp)
     const gone = !asr?.auto && now && !here.some((m) => m.id === now) ? [[now, S('speech.purpose.none_yet')] as [string, string]] : [];
     return (
       <Row key={p} id={`speech.${p}`} icon={icon} detail={asr?.auto ? S('speech.auto.using', S(`speech.purpose.${p}.detail`), asrName(now)) : undefined}>
         {asr ? (
           <Popup label={S(`speech.purpose.${p}`)} value={asr.auto ? 'auto' : now ?? 'auto'} dividers={[1]}
-            choices={[['auto', S('win.models.auto')], ...gone, ...here.map((m) => [String(m.id), String(m.name ?? m.id)] as [string, string])]} onChange={(v) => choosePurpose(p, v)} />
+            choices={[['auto', S('win.models.auto')], ...gone, ...here.map((m) => [String(m.id), m.id === 'volcengine-seedasr' ? S('models.preset.volcengine_speech') : String(m.name ?? m.id)] as [string, string])]} onChange={(v) => choosePurpose(p, v)} />
         ) : <span className="st-detail">{S('speech.loading')}</span>}
       </Row>
     );

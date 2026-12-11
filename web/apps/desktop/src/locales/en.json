@@ -182,6 +182,7 @@
   "dictation_page.search": "Search dictations",
   "dictation_page.clear_search": "Clear Search",
   "dictation_page.empty.title": "No dictations yet",
+  "dictation_page.empty.no_key": "The global dictation shortcut is disabled.",
   "dictation_page.empty.body": "Press {key} to start talking and press it again to stop. Your dictations appear here.",
   "dictation_page.empty.off_title": "History is off",
   "dictation_page.empty.off_body": "Dictations aren’t saved. To save them, go to Settings > Dictation.",

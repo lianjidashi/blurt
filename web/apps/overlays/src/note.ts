@@ -275,6 +275,9 @@ function snapNote() {
   let place: string | null = params.get('place') || null;
   let chosenKind: NoteKind | null = (params.get('kind') as NoteKind | null) || null;
   const v0 = editMode ? 'none' : (params.get('voice') ?? 'nomic');
+  const manual = v0 === 'manual';
+  let manualUsed = false;
+  let altPending = false;
   let listening = v0 === 'listen';
   // Edit Note: the note as it was opened (NoteEdit), its voice to play, a re-record
   const openedTyped = params.get('typed') || null;
@@ -565,7 +568,20 @@ function snapNote() {
     render();
   }
 
-  /** Edit Note's Record Again: the field keeps what was typed (the new take brings the words), the mic records. */
+  function canStartManual() {
+    return manual && !closed && !manualUsed && !listening && !picking && !pickingKind && field.value.trim() === '';
+  }
+
+  function startManual() {
+    if (!canStartManual()) return;
+    manualUsed = true;
+    listening = true;
+    listenSince = performance.now();
+    void host.emit(EV.action, { action: 'note.record', g: gen });
+    render();
+  }
+
+  /** Edit Note keeps the typed part when replacing the voice. */
   function rerecord() {
     if (!editMode || listening) return;
     const opened = merged(openedTyped, openedSaid) ?? '';
@@ -743,7 +759,7 @@ function snapNote() {
     // the glyph column: the level while it listens; the keyboard once the keyboard has the note; a waveform for words
     // said and waiting; the mic struck through when it can't or doesn't listen
     bars.hidden = !listening;
-    if (editMode) {
+    if (editMode || canStartManual()) {
       // Edit Note: the glyph column is a button — play the voice it has, else record one (brand ink)
       icon.hidden = listening;
       const b = voiceSrc ? 'play' : 'record';
@@ -751,6 +767,7 @@ function snapNote() {
       if (glyphHtml !== html) icon.innerHTML = glyphHtml = html; // (never rebuilt under a click)
       icon.className = 'icon';
     } else {
+      glyphHtml = '';
       const sym = listening ? null : accepted || typed ? 'keyboard' : voiceKept ? 'waveform' : 'mic-off';
       icon.hidden = !sym;
       icon.innerHTML = sym === 'mic-off' ? `${ic('mic', 16)}<i class="slash"></i>` : sym ? ic(sym, 16) : '';
@@ -764,6 +781,7 @@ function snapNote() {
     else if (listening || voiceKept) ph = heardAny ? '' : t('note.listening');
     else if (voiceBusy) ph = t('note.ph_voice_busy');
     else if (micGone) ph = t('note.ph_mic_gone');
+    else if (canStartManual()) ph = t('note.ph_manual');
     else if (!voiceDone) ph = t('note.ph_no_mic');
     else ph = t('note.placeholder_optional');
     field.placeholder = ph;
@@ -818,7 +836,7 @@ function snapNote() {
   icon.addEventListener('click', (e) => {
     const g = (e.target as HTMLElement).closest<HTMLElement>('[data-g]')?.dataset.g;
     if (g === 'play') play();
-    if (g === 'record') rerecord();
+    if (g === 'record') { if (editMode) rerecord(); else startManual(); }
   });
   bubble.addEventListener('pointerenter', () => {
     hovering = true;
@@ -970,6 +988,7 @@ function snapNote() {
     'keydown',
     (e) => {
       if (closed) return;
+      if (!e.repeat) altPending = e.code === 'AltRight' && !e.shiftKey && !e.metaKey && !e.ctrlKey && canStartManual();
       if (e.key === 'Alt') e.preventDefault(); // Alt-drag draws an ellipse: never the window's menu
       const k = keyOf(e);
       const st = { ...keyState(), composing: composing || e.isComposing || e.keyCode === 229 };
@@ -1011,13 +1030,20 @@ function snapNote() {
     render();
   }
   field.addEventListener('input', onInput);
+  addEventListener('pointerdown', () => { altPending = false; }, true);
   addEventListener('keyup', (e) => {
+    if (e.code === 'AltRight' && altPending) {
+      altPending = false;
+      e.preventDefault();
+      startManual();
+    }
     if (e.key === 'Alt') e.preventDefault(); // (its release would put the window in menu mode)
   });
 
   // ---- leaving: another app taking over saves a moment later (it never floats, or listens, over every app)
   let resign = 0;
   addEventListener('blur', () => {
+    altPending = false;
     clearTimeout(resign);
     resign = window.setTimeout(() => {
       if (!document.hasFocus()) commit();

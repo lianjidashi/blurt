@@ -57,6 +57,7 @@ static HOOK: OnceLock<Hook> = OnceLock::new();
 /// a dictation key is down and nothing else was pressed with it (its release is then masked)
 static ALONE: std::sync::Mutex<AltAlone> = std::sync::Mutex::new(AltAlone { alone: None, held: [false; 2] });
 /// The dictation key is either Alt (record.dictation.key), not right Alt only: the left one is then masked too.
+pub static ALT_DISABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static EITHER_ALT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Esc is Blurt's (a voice note's first seconds, voice.rs): it is reported but never reaches the app in front
 pub static ESC_TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -131,7 +132,16 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
             let up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
             if down || up {
                 use std::sync::atomic::Ordering::SeqCst;
-                let key = if EITHER_ALT.load(SeqCst) { Key::EitherAlt } else { Key::RightAlt };
+                if k.vkCode == vk::RMENU && crate::capture::snap::has_manual_note_focus() {
+                    return CallNextHookEx(None, code, wparam, lparam);
+                }
+                let key = if ALT_DISABLED.load(SeqCst) {
+                    Key::Disabled
+                } else if EITHER_ALT.load(SeqCst) {
+                    Key::EitherAlt
+                } else {
+                    Key::RightAlt
+                };
                 let lone_release = ALONE.lock().map(|mut a| a.key(key, k.vkCode, down)).unwrap_or(false);
                 if let Some(h) = HOOK.get() {
                     let _ = h.tx.send(KeyEvent {

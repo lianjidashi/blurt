@@ -1,5 +1,7 @@
 # Windows 截图与备注气泡对齐 Mac（审计 + 实施记录）
 
+On the personal Windows build, a new screenshot opens with the microphone idle. Type directly or tap Right Alt in the empty note (or click its microphone) to start voice input. The global dictation shortcut can be disabled independently. A connected Volcengine speech service can be selected for notes and for post-recording transcription in Settings → Models.
+
 范围：截图（Alt+Shift+A）从选区到卡片的整条路：区域选择器、选完之后定格在原地的画面和画笔、紧贴画面的备注气泡（说话 / 打字 /
 选项目 / 选类型 / Tab / ↩ / Esc）、备注的语音、关掉之后这张截图去哪。顺带：同一个选择器在录屏和「复制屏幕文字 / 翻译」里的样子，
 Copy Text / Translate 的结果。

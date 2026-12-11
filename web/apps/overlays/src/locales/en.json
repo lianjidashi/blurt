@@ -112,6 +112,7 @@
   "note.placeholder_optional": "Add a note (optional)",
   "note.ph_voice_busy": "Voice note in progress. Type here instead.",
   "note.ph_mic_gone": "Mic disconnected. Type a note",
+  "note.ph_manual": "Type a note, or tap Right Alt to record",
   "note.ph_no_mic": "Mic unavailable. Type a note",
   "note.st_voice": "Tab accept · type to replace",
   "note.st_pick": "↑↓ choose · ↩ pick · Esc back",

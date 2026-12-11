@@ -573,7 +573,7 @@ export function DictationView({ project, onShowItem, onSettings, onToast }: {
       ) : !entries.length ? (
         // history set to "Don't keep" (issue #36): empty on purpose, and it says so
         <EmptyState testId="dictation-empty" title={t(data.retention_days === 0 ? 'dictation_page.empty.off_title' : 'dictation_page.empty.title')}
-          body={data.retention_days === 0 ? t('dictation_page.empty.off_body') : t('dictation_page.empty.body', { key: keyName })}>
+          body={data.retention_days === 0 ? t('dictation_page.empty.off_body') : cfg.record?.dictation?.key === 'disabled' ? t('dictation_page.empty.no_key') : t('dictation_page.empty.body', { key: keyName })}>
           {/* the state, one shape per meaning (a filled dot: on; a ring: off; "!": needs a model), then its one way on */}
           {blocked ? (
             <div className="dict-empty-acts">

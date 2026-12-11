@@ -248,7 +248,7 @@ export function SettingsView({ status: given, onToast, onLang, onWelcome, onBack
       </nav>
       {searching ? (
         <SearchResults query={query} groups={groups} stops={stops} sel={sel} setSel={setSel} open={open} clear={() => setQuery('')} setQuery={setQuery} hotkeys={s.hotkeys}
-          counts={counts} dictKey={portal ? portalKey || S('dictation.key.portal.unset') : S(`dictation.key.${s.config.record?.dictation?.key === 'either_option' ? 'either_option' : 'right_option'}`)} />
+          counts={counts} dictKey={portal ? portalKey || S('dictation.key.portal.unset') : S(`dictation.key.${s.config.record?.dictation?.key === 'disabled' ? 'disabled' : s.config.record?.dictation?.key === 'either_option' ? 'either_option' : 'right_option'}`)} />
       ) : cur === 'general' ? (
         <GeneralPane status={status} cfg={cfg} save={save} onToast={onToast} onLang={onLang} onWelcome={onWelcome} checkUpdates={checkUpdates} off={off} shown={shown} />
       ) : cur === 'cards' ? (
@@ -404,7 +404,7 @@ function SearchResults({ query, groups, stops, sel, setSel, open, clear, setQuer
 export function dictationKeyName(status: AppStatus, cfg: Record<string, any> | undefined): string {
   const { portalKey } = builds(status);
   if (portalKey !== null) return portalKey || S('dictation.key.portal.unset');
-  return S(`dictation.key.${cfg?.record?.dictation?.key === 'either_option' ? 'either_option' : 'right_option'}`);
+  return S(`dictation.key.${cfg?.record?.dictation?.key === 'disabled' ? 'disabled' : cfg?.record?.dictation?.key === 'either_option' ? 'either_option' : 'right_option'}`);
 }
 
 /** A capability's glyph (the sidebar's, Home's, the Welcome's). */
@@ -732,7 +732,7 @@ function ShortcutsPane({ s, status, reload, goDictation, off }: { s: Settings; s
     await reload();
   };
   const d = s.config.record?.dictation ?? {};
-  const dkey = d.key === 'either_option' ? 'either_option' : 'right_option';
+  const dkey = d.key === 'disabled' ? 'disabled' : d.key === 'either_option' ? 'either_option' : 'right_option';
   const win = status.platform === 'win';
   const { dictation, screenText, portalKey } = builds(status);
   return (

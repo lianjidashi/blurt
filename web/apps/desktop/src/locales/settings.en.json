@@ -344,6 +344,8 @@
  "st.dictation.history.title": "Dictation History",
  "st.dictation.history.today": "Today",
  "st.dictation.history.yesterday": "Yesterday",
+ "st.dictation.key.disabled": "Disabled",
+ "st.dictation.key.disabled.inline": "Disabled",
  "st.dictation.key.either_option": "Either Alt Key",
  "st.dictation.key.either_option.inline": "the left or right Alt key",
  "st.dictation.key.either_option.short": "either Alt",

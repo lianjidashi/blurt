@@ -65,6 +65,15 @@ struct Discarded {
     at: Instant,
 }
 
+#[cfg(windows)]
+static MANUAL_NOTE: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+#[cfg(windows)]
+pub fn has_manual_note_focus() -> bool {
+    let hwnd = MANUAL_NOTE.load(SeqCst);
+    hwnd != 0 && unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as isize == hwnd
+}
+
 const UNDO: Duration = Duration::from_secs(6);
 
 /// A snap during a recording (the Mac's ⌥A while recording, BA-60…66): the same picker, in-place note and card, but
@@ -173,7 +182,8 @@ fn flow(app: &AppHandle, take: Option<TakeSnap>) {
     params.insert("g", g.to_string());
     params.insert("place", project.clone().unwrap_or_default());
     params.insert("projects", projects_json(&reg));
-    params.insert("voice", voice.into());
+    let manual = cfg!(windows) && voice == "listen";
+    params.insert("voice", if manual { "manual" } else { voice }.into());
     params.insert("hint", if first { "1" } else { "0" }.into());
     params.insert("first", if first { "1" } else { "0" }.into());
     if let Some((n, file)) = &shot {
@@ -200,11 +210,20 @@ fn flow(app: &AppHandle, take: Option<TakeSnap>) {
     }
     {
         let mic = mic.clone();
+        let a = app.clone();
         ids.push(overlay::listen_from(app, overlay::ev::ACTION, label, move |v| {
             if v["g"].as_u64() != Some(g) {
                 return;
             }
-            if let Some(m) = mic.lock().unwrap().as_ref() {
+            let mut handle = mic.lock().unwrap();
+            if manual && v["action"] == "note.record" && handle.is_none() {
+                let state = voice_state();
+                if state == "listen" {
+                    *handle = mic_start(&a, g);
+                } else {
+                    let _ = a.emit_to(label, overlay::ev::NOTE, json!({"op":"voice", "state":state, "g":g}));
+                }
+            } else if let Some(m) = handle.as_ref() {
                 match v["action"].as_str() {
                     Some("note.mic") => mic_stop(m, v["keep"] == true),
                     Some("note.activity") => mic_activity(m),
@@ -269,7 +288,18 @@ fn flow(app: &AppHandle, take: Option<TakeSnap>) {
             close_picker();
         });
     }
-    if voice == "listen" {
+    #[cfg(windows)]
+    let hwnd = w.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    #[cfg(windows)]
+    if manual {
+        MANUAL_NOTE.store(hwnd, SeqCst);
+        w.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                let _ = MANUAL_NOTE.compare_exchange(hwnd, 0, SeqCst, SeqCst);
+            }
+        });
+    }
+    if voice == "listen" && !manual {
         *mic.lock().unwrap() = mic_start(app, g);
     }
 

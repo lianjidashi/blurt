@@ -180,6 +180,7 @@
   "dictation_page.search": "搜索听写",
   "dictation_page.clear_search": "清除搜索",
   "dictation_page.empty.title": "还没有听写",
+  "dictation_page.empty.no_key": "全局听写快捷键已禁用。",
   "dictation_page.empty.body": "按{key}开始说话，再按一下结束。听写记录会显示在此处。",
   "dictation_page.empty.off_title": "历史已关闭",
   "dictation_page.empty.off_body": "听写的文字不会保存。若要保存，请前往“设置 > 听写”更改。",

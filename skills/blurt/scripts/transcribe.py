@@ -2665,6 +2665,38 @@ def volc_pcm(x: np.ndarray) -> bytes:
     return (np.clip(x, -1, 1) * 32767).astype("<i2").tobytes()
 
 
+def windows_volc_pair():
+    """Read only the configured speech service's credential, inside the ASR process."""
+    import ctypes
+    from ctypes import wintypes as wt
+    class Credential(ctypes.Structure):
+        _fields_ = [("flags", wt.DWORD), ("type", wt.DWORD), ("target", wt.LPWSTR),
+                    ("comment", wt.LPWSTR), ("written", wt.FILETIME), ("size", wt.DWORD),
+                    ("blob", ctypes.POINTER(ctypes.c_ubyte)), ("persist", wt.DWORD),
+                    ("count", wt.DWORD), ("attributes", ctypes.c_void_p),
+                    ("alias", wt.LPWSTR), ("user", wt.LPWSTR)]
+    store = ctypes.WinDLL("Advapi32")
+    ptr = ctypes.POINTER(Credential)
+    store.CredReadW.argtypes = (wt.LPCWSTR, wt.DWORD, wt.DWORD, ctypes.POINTER(ptr))
+    store.CredReadW.restype = wt.BOOL
+    store.CredFree.argtypes = (ctypes.c_void_p,)
+    store.CredFree.restype = None
+    services = ((global_config().get("record") or {}).get("cloud") or {}).get("services") or []
+    for service in services:
+        if service.get("preset") != "volcengine-speech" or not service.get("id"):
+            continue
+        item = ptr()
+        if store.CredReadW("Blurt Cloud Polish/" + service["id"], 1, 0, ctypes.byref(item)):
+            try:
+                raw = ctypes.string_at(item.contents.blob, item.contents.size).decode("utf-8")
+                app_id, _, token = raw.partition(":")
+                if app_id.strip() and token.strip():
+                    return app_id.strip(), token.strip()
+            finally:
+                store.CredFree(item)
+    return None, None
+
+
 class Volcengine:
     """Volcengine Seed-ASR 2.0 (`bigmodel_nostream`): the words as inline hotwords, the field's text before the cursor
     as one dialogue turn; no language set for a Chinese speaker (its zh-en default: the founder's takes 2.18 % against
@@ -2679,6 +2711,8 @@ class Volcengine:
     def __init__(self, args):
         self.app_id = api_key("VOLC_APP_ID")
         self.token = api_key("VOLC_ACCESS_TOKEN")
+        if sys.platform == "win32" and not (self.app_id and self.token) and not local_only():
+            self.app_id, self.token = windows_volc_pair()
         if not self.app_id or not self.token:
             raise Fail("no Volcengine App ID and Access Token: set VOLC_APP_ID and VOLC_ACCESS_TOKEN", "auth")
         self.model = "seed-asr-2.0 (bigmodel_nostream)"
@@ -3035,6 +3069,8 @@ def make_backend(name: str, a, purpose: str = "batch"):
                 raise Fail(f"{m['id']} is not downloaded", "model_missing")
             install_model(m)
     b = BACKENDS[name](a)
+    if name == "volcengine" and purpose == "batch":
+        b.max_chunk = 25  # timestamp each passage so the organizer can find its video frames
     if name in ("qwen3-asr-mlx", "fun-asr-mlx") and purpose in ("batch", "live"):
         b.max_chunk = 15      # a segment per chunk: a recording's timestamps (frames, items) stay this fine
     return b
@@ -3310,6 +3346,9 @@ def cmd_run(a):
     out = Path(a.out or src.parent)
     explicit = {"backend": a.backend, "model": a.model, "prompt": a.prompt}
 
+    cfg = asr_config()
+    if not explicit["backend"] and not is_auto(cfg) and (cfg.get("models") or {}).get("batch") == "volcengine-seedasr":
+        explicit["backend"] = "volcengine"
     data = live_transcript(src, out, a, explicit)
     n_tracks = max(1, audio_tracks(src))
     if data is not None and (n_tracks == 1 or any(s.get("speaker") == "system" for s in data["segments"])):

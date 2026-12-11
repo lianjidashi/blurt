@@ -344,6 +344,8 @@
  "st.dictation.history.title": "听写历史",
  "st.dictation.history.today": "今天",
  "st.dictation.history.yesterday": "昨天",
+ "st.dictation.key.disabled": "禁用",
+ "st.dictation.key.disabled.inline": "禁用",
  "st.dictation.key.either_option": "任一 Alt 键",
  "st.dictation.key.either_option.inline": "左或右 Alt 键",
  "st.dictation.key.either_option.short": "任一 Alt",

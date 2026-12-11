@@ -784,6 +784,8 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     let t = make_trigger(&prefs);
     keys_win::CANCEL_MODS.store(cancel_mods(&prefs), SeqCst);
     keys_win::EITHER_ALT.store(prefs.key == Key::EitherAlt, SeqCst);
+    #[cfg(windows)]
+    keys_win::ALT_DISABLED.store(prefs.key == Key::Disabled || !prefs.enabled, SeqCst);
     let mut e = Engine {
         app: app.clone(),
         tx: tx.clone(),
@@ -1009,6 +1011,8 @@ impl Engine {
         self.prefs = new;
         keys_win::CANCEL_MODS.store(cancel_mods(&self.prefs), SeqCst);
         keys_win::EITHER_ALT.store(self.prefs.key == Key::EitherAlt, SeqCst);
+        #[cfg(windows)]
+        keys_win::ALT_DISABLED.store(self.prefs.key == Key::Disabled || !self.prefs.enabled, SeqCst);
         if rebuild {
             if self.take.is_some() && key_changed {
                 self.trigger.reset(false, false);
@@ -1280,10 +1284,16 @@ impl Engine {
                     self.remote_press = true;
                     self.remote_mic = phone_mic;
                 }
+                // A paired remote can still dictate when the local keyboard shortcut is disabled.
+                let local_key = self.trigger.key;
+                if local_key == Key::Disabled {
+                    self.trigger.key = Key::RightAlt;
+                }
                 let codes = self.trigger.key.codes();
                 let code = codes[codes.len() - 1];
                 self.key_down = down;
                 let out = self.trigger.handle(Event::Key { code, down, time: keys_win::now() });
+                self.trigger.key = local_key;
                 self.apply(out);
                 self.missed();
                 if !down {
