@@ -239,6 +239,14 @@ final class SettingsCatalogTests: XCTestCase {
         for id in groups.keys { XCTAssertNotNil(SettingsCatalog.section(id), "group \(id) is not a catalogue section") }
     }
 
+    /// Someone looking for the API key they typed days ago (2026-12-10): the services list leads, not the rows that only use a model.
+    func testTheServicesListLeadsForAKey() {
+        for (lang, words) in [("zh-Hans", ["API", "API Key", "密钥", "DeepSeek", "key", "大模型 API", "网址"]), ("en", ["API", "api key", "DeepSeek", "base url"])] {
+            Loc.setting = lang
+            for w in words { XCTAssertEqual(SettingsCatalog.search(w).first?.entry.id, "speech.services", "\(lang): \(w)") }
+        }
+    }
+
     func testSearchFindsByTitleKeywordAndTheOtherLanguage() {
         Loc.setting = "en"
         func top(_ q: String) -> String? { SettingsCatalog.search(q, off: []).first?.entry.id }
@@ -278,7 +286,7 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertEqual(ids("快捷").first, "shortcuts.record")
         XCTAssertEqual(ids("short").first, "shortcuts.record")
         XCTAssertEqual(top("codex"), "agents.list")
-        XCTAssertEqual(SettingsCatalog.title(SettingsCatalog.entry("general.login")!), "登录时打开口喷鸡")
+        XCTAssertEqual(SettingsCatalog.title(SettingsCatalog.entry("general.login")!), "登录时打开 Blurt")
     }
 
     /// Links to rows that moved (v0.9: Projects got its own pane, the Lab went to Dictation, the drag switches became one

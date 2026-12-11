@@ -292,7 +292,7 @@ def guard(raw: str, out: str, allowed: set[str] | None = None, terms: list[str] 
     if any(key(t) and key(t) in key(raw) and key(t) not in key(out_for_units) for t in terms or []):
         return verdict("term")
     # words spoken in one script came back in the other (a translation, or English terms turned into Chinese). A
-    # misheard word replaced by a custom word or a context word ("口喷机" → "口喷鸡", "cloud" → "Claude") is neither.
+    # misheard word replaced by a custom word or a context word ("登鸡牌" → "登机牌", "cloud" → "Claude") is neither.
     cjk = re.compile(rf"[{_CJK}]")
     stems = {u.rstrip("s") for u in out_set}
     lost_latin = [u for u in set(core_u) if u.isalpha() and u.isascii() and u not in out_set and u.rstrip("s") not in stems]
@@ -1583,8 +1583,8 @@ def auto_pair(target: str) -> tuple[str, str] | None:
 
 def translate_system(target: str = "auto", pair: tuple[str, str] = ("zh", "en"), terms: bool = False,
                      spoken: bool = False) -> str:
-    """`terms`: the message starts with a "Words:" line (dictation: the user's own names and terms — without it 口喷鸡
-    came out as "spray chicken"); `spoken`: the text is a dictation, which may still have hesitations in it."""
+    """`terms`: the message starts with a "Words:" line (dictation: the user's own names and terms — without it a
+    Chinese product name came out word for word); `spoken`: the text is a dictation, which may still have hesitations in it."""
     auto = auto_pair(target)
     a, b = (TRANSLATE_TARGETS.get(x, x) for x in (auto or pair))
     into, _, also = target.partition("|")
@@ -1775,7 +1775,7 @@ def _server_call(req: dict, timeout: float) -> dict | None:
 
 def cmd_serve(a):
     """One warm polish model per machine. Protocol: one JSON line in ({"token","cmd":"ping"|"load"|"polish"|
-    "structure"|"case"|"guard"|"exit",…}), one JSON line out — the same as transcribe.py serve, and it ends the same way
+    "structure"|"translate"|"edit"|"case"|"guard"|"exit",…}), one JSON line out — the same as transcribe.py serve, and it ends the same way
     (serve_exit_reason: the model unused for --idle s, the --parent app gone, "exit")."""
     if (r := _server_call({"cmd": "ping"}, timeout=2)) and r.get("ok"):
         return emit({"ok": True, "already": True, "pid": r.get("pid"), "model": r.get("model")})
@@ -1866,6 +1866,16 @@ def cmd_serve(a):
                         resp = eng.translate(str(req.get("text") or ""), str(req.get("target") or "auto"),
                                              req.get("model"), req.get("timeout"), req.get("cloud"), req.get("vocab"),
                                              bool(req.get("spoken")), bool(req.get("check")))
+                    elif req.get("cmd") == "edit":        # ⌥E: a spoken instruction changes text in the field
+                        last = time.time()
+                        import polish_cloud
+                        import voice_edit
+                        try:
+                            resp = voice_edit.edit(req)
+                        except polish_cloud.CloudError as e:
+                            # 402 (DeepSeek: no balance left): the key is fine, so it's the quota's line
+                            resp = {"ok": False, "error": str(e),
+                                    "code": "cloud_rate_limited" if str(e) == "HTTP 402" else "cloud_" + e.code}
                     elif req.get("cmd") == "cloud_check":  # Settings' Test: one tiny request to the user's cloud model
                         import polish_cloud
                         resp = polish_cloud.check(req.get("cloud") or {})
