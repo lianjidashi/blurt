@@ -127,7 +127,7 @@ class Glossary(unittest.TestCase):
                     for gone in ("Recently Dragged Out", "Recently dragged out", "最近拖走", "挂着的", "用过的", "Hanging %@", "“Used”",
                                  "Cards panel", "卡片面板", "7 days", "7 天"):
                         self.assertNotIn(gone, v, (lang, k))
-            self.assertIn("%d", cards["cards.history.kept"], lang)
+            self.assertIn("%d", cards["cards.history.none"], lang)
         self.assertEqual(strings(RES / "en.lproj" / "Cards.strings")["cards.section.current"], "Current")
         self.assertEqual(strings(RES / "en.lproj" / "Cards.strings")["cards.section.history"], "History")
         self.assertEqual(strings(RES / "zh-Hans.lproj" / "Cards.strings")["cards.section.current"], "当前")
@@ -314,6 +314,6 @@ class TheNameIsBlurt(unittest.TestCase):
         for p in files:
             for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
                 m = re.search("口喷|[\u3400-\u9fff]Blurt|Blurt[\u3400-\u9fff]", line)
-                if m and "狂喷群" not in line:      # the WeChat group keeps its name until the founder renames it
+                if m:
                     bad.append(f"{p.relative_to(ROOT)}:{n}: {line[max(0, m.start() - 20):m.end() + 20].strip()}")
         self.assertEqual(bad, [], "\n" + "\n".join(bad))

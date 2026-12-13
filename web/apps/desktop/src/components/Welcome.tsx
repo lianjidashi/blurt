@@ -19,7 +19,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, Mascot, type IconName } from '@blurt/icons';
 import { api, listen, type CloudSummary, type HotkeyRow, type LoginItem, type MicState, type Onboarding } from '../api';
 import { i18n, t } from '../i18n';
-import { keyInText } from '../util';
+import { comboLabel, keyInText } from '../util';
+import { dictationKey, KEYS } from '../dictkey';
 import { Popup, Switch } from '../settings/kit';
 import { CAPS, SHOWN_KEYS, type Capability } from '../capabilities';
 import { CAP_ICON } from './SettingsView';
@@ -192,13 +193,17 @@ export function Welcome({ onb: initial, firstRun, onDone, onToast, onSettings }:
     if (firstRun) api.onboardingStep(ix).catch(() => {});
   }, [ix]);
 
+  const key = dictationKey(onb.dictation);
+  const hasKey = key !== 'disabled';
+
   // the key check on step 2: while this window has the focus the press is only a check — App.tsx sees
   // [data-key-probe] and doesn't pass it on, so no take starts and the island stays out of the way
   useEffect(() => {
     if (step !== 'dictation') return;
-    const either = onb.dictation.key === 'either_option';
+    // (a combination is a shortcut of the system's: it doesn't come here, the engine says it was pressed)
+    const codes = { right_option: ['AltRight'], either_option: ['AltRight', 'AltLeft'], right_control: ['ControlRight'] }[key as string] ?? [];
     const on = (e: KeyboardEvent) => {
-      if (e.code !== 'AltRight' && !(either && e.code === 'AltLeft')) return;
+      if (!codes.includes(e.code)) return;
       if ((e.target as HTMLElement | null)?.closest?.('.mw-menu')) return;
       const down = e.type === 'keydown';
       setKeyDown(down);
@@ -210,7 +215,7 @@ export function Welcome({ onb: initial, firstRun, onDone, onToast, onSettings }:
       window.removeEventListener('keydown', on, true);
       window.removeEventListener('keyup', on, true);
     };
-  }, [step, onb.dictation.key]);
+  }, [step, key]);
 
   // the microphone while its step (or the try card) shows: the switches change in another window
   useEffect(() => {
@@ -269,14 +274,15 @@ export function Welcome({ onb: initial, firstRun, onDone, onToast, onSettings }:
     if (step === 'try') pressedHere.current = false;
   }, [step]);
 
-  const keyName = t(onb.dictation.key === 'either_option' ? 'dictation.key.either_alt' : 'dictation.key.right_alt');
-  const keyCaps = [onb.dictation.key === 'either_option' ? 'Alt' : t('dictation.key.right_alt')];
+  const name = (k: string) => ({ right_option: t('dictation.key.right_alt'), either_option: t('dictation.key.either_alt'), right_control: t('dictation.key.right_ctrl'), disabled: t('st.dictation.key.disabled') })[k] ?? comboLabel(k);
+  const keyName = name(key);
+  const keyCaps = key === 'either_option' ? ['Alt'] : (KEYS as readonly string[]).includes(key) ? [keyName] : keyName.split('+');
   const mode = ['auto', 'tap', 'hold'].includes(onb.dictation.mode) ? onb.dictation.mode : 'auto';
   const micBlocked = !!mic?.supported && (!mic.device || mic.access === 'denied');
 
   type TryBlock = 'off' | 'mic' | 'downloading' | 'no_model' | 'tools' | null;
   const tryBlock: TryBlock = (() => {
-    if (!win || tried) return null;
+    if (!win || !hasKey || tried) return null;
     if (!onb.dictation.enabled) return 'off';
     if (micBlocked) return 'mic';
     if (ready) return null;
@@ -317,12 +323,13 @@ export function Welcome({ onb: initial, firstRun, onDone, onToast, onSettings }:
       case 'welcome':
         return [t('welcome.welcome'), t('welcome.features')];
       case 'dictation':
+        if (!hasKey) return [t('welcome.dictation.title'), t('dictation_page.empty.no_key')];
         // only what was checked: the key heard, the microphone allowed (not that speech was heard)
         return [t('welcome.dictation.title'), t(heard ? (mic?.device && mic.access !== 'denied' ? 'welcome.dictation.detail_done' : 'welcome.dictation.detail_key') : 'welcome.dictation.detail')];
       case 'models':
         return [t('welcome.models'), t(models?.selected_cloud ? 'welcome.models.detail_cloud' : 'welcome.models.detail')];
       default:
-        return win ? [t('welcome.try'), t('welcome.try.subtitle')] : [t('welcome.finish'), t('welcome.finish.detail')];
+        return win && hasKey ? [t('welcome.try'), t('welcome.try.subtitle')] : [t('welcome.finish'), t('welcome.finish.detail')];
     }
   })();
 
@@ -332,8 +339,11 @@ export function Welcome({ onb: initial, firstRun, onDone, onToast, onSettings }:
   // what do you want to use: the five capabilities, each with its keys and its switch (off: the glyph, the name and the
   // keys step back, the line stays readable)
   const capKeys = (c: Capability): string[][] =>
-    c === 'dictation' ? [keyCaps] : SHOWN_KEYS[c].map((a) => { const h = hk(a); return h && h.spec !== 'off' && h.label ? caps(h.label) : []; }).filter((k) => k.length);
-  const capWhat = (c: Capability) => (c === 'dictation' ? t('feature.dictation.what', { a: keyInText(keyName, i18n().lang) }) : c === 'phone' ? t('welcome.use.phone.detail', { a: t('feature.phone') }) : t(`feature.${c}.what`));
+    c === 'dictation' ? (hasKey ? [keyCaps] : []) : SHOWN_KEYS[c].map((a) => { const h = hk(a); return h && h.spec !== 'off' && h.label ? caps(h.label) : []; }).filter((k) => k.length);
+  const capWhat = (c: Capability) => {
+    if (c === 'dictation') return hasKey ? t('feature.dictation.what', { a: keyInText(keyName, i18n().lang) }) : t('dictation_page.empty.no_key');
+    return c === 'phone' ? t('welcome.use.phone.detail', { a: t('feature.phone') }) : t(`feature.${c}.what`);
+  };
   const welcome = (
     <div className="wl-rows">
       {CAPS.filter((c) => (c !== 'dictation' || onb.dictation.available) && (c !== 'screen_text' || win || onb.dictation.available)).map((c, i) => {
@@ -366,18 +376,18 @@ export function Welcome({ onb: initial, firstRun, onDone, onToast, onSettings }:
 
   const dictation = (
     <div className="wl-rows">
-      <Row icon="text-cursor" first title={t('welcome.key.title')} detail={t(`welcome.gesture.${mode}`)} testid="welcome-key">
-        {/* the key, chosen here (the Mac's ChoicePopup on this step) */}
-        <Popup label={t('welcome.key.title')} value={onb.dictation.key === 'either_option' ? 'either_option' : 'right_option'}
-          choices={[['right_option', t('dictation.key.right_alt')], ['either_option', t('dictation.key.either_alt')]]}
+      <Row icon="text-cursor" first title={t('welcome.key.title')} detail={hasKey ? t(`welcome.gesture.${mode}`) : undefined} testid="welcome-key">
+        {/* the key, chosen here (the Mac's ChoicePopup on this step); one of the user's own is recorded in Settings */}
+        <Popup label={t('welcome.key.title')} value={key}
+          choices={[...KEYS, ...((KEYS as readonly string[]).includes(key) ? [] : [key])].map((k) => [k, name(k)] as [string, string])}
           hints={[undefined, t('welcome.key.either_hint')]} onChange={setKey} />
       </Row>
       {/* the check: a row of its own (the Mac's "Fn key in macOS" row), its status at the trailing edge */}
-      <div className={`wl-rowwrap${keyDown ? ' down' : ''}`} data-testid="welcome-press">
+      {hasKey && <div className={`wl-rowwrap${keyDown ? ' down' : ''}`} data-testid="welcome-press">
         <Row icon="keyboard" title={t('welcome.key.try')} detail={t('welcome.key.press', { key: keyName })}>
           {heard ? <State tone="good" text={t('welcome.key.heard')} /> : <State tone="wait" text={t('welcome.key.waiting')} />}
         </Row>
-      </div>
+      </div>}
       <h3 className="wl-head">{t('welcome.permissions')}</h3>
       {micRow(true)}
       <p className="wl-note">{t('welcome.permissions.none_else')}</p>
@@ -512,7 +522,7 @@ export function Welcome({ onb: initial, firstRun, onDone, onToast, onSettings }:
     : t(mode === 'hold' ? 'welcome.try.how.hold' : 'welcome.try.how');
   const tryIt = (
     <div className="wl-rows">
-      {win && (tryBlock ? (
+      {win && hasKey && (tryBlock ? (
         <div className="wl-trycard blocked">{tryNotice()}</div>
       ) : (
         <div className={`wl-trycard${tried ? ' done' : ''}${listening && !tried ? ' live' : ''}`} onClick={() => box.current?.focus()} data-testid="welcome-try">
@@ -551,7 +561,7 @@ export function Welcome({ onb: initial, firstRun, onDone, onToast, onSettings }:
       ))}
       {login?.supported && (
         <div className="wl-pinned">
-          <Row icon="power" first title={t('welcome.login')} detail={t(win ? 'welcome.login.detail' : 'welcome.login.detail_plain')} testid="welcome-login">
+          <Row icon="power" first title={t('welcome.login')} detail={t(win && hasKey ? 'welcome.login.detail' : 'welcome.login.detail_plain')} testid="welcome-login">
             <label className="wl-switch">
               <input type="checkbox" role="switch" checked={openAtLogin} onChange={(e) => setOpenAtLogin(e.target.checked)} aria-label={t('welcome.login')} />
               <span aria-hidden />

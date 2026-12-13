@@ -75,7 +75,7 @@ OpenCode、WorkBuddy。之后在 Agent 里说“开始 Blurt”，或者让它�
 
 ## 远程控制
 
-在被控的电脑上打开“设置 → 远程控制 → 添加设备…”，用手机扫码，或在另一台电脑上粘贴配对链接。两边显示相同的数字时，在被控的电脑上点“允许”。
+在被控的电脑上打开“远程控制 → 添加设备…”，用手机扫码，或在另一台电脑上粘贴配对链接。两边显示相同的数字时，在被控的电脑上点“允许”。
 
 - **手机控制电脑**：iPhone、iPad、安卓手机和平板，控制 Mac、Windows 或 Linux。手机上的说话键可以在电脑上听写，和 Fn 一样；键盘按所控电脑的系统显示。
 - **电脑控制电脑**：Mac、Windows、Linux 之间都可以，每台电脑一个窗口。
@@ -107,6 +107,6 @@ OpenCode、WorkBuddy。之后在 Agent 里说“开始 Blurt”，或者让它�
 
 ## 交流群
 
-使用问题、反馈和新版本消息都在微信群“口喷鸡狂喷群”。在微信公众号“AGI Hunt”回复“口喷”即可进群。Bug 和建议也可以提 [GitHub Issue](https://github.com/AGIHunt/blurt/issues)。
+使用问题、反馈和新版本消息都在微信群“Blurt 用户群”。在微信公众号“AGI Hunt”回复“blurt”即可进群。Bug 和建议也可以提 [GitHub Issue](https://github.com/AGIHunt/blurt/issues)。
 
 <p align="center"><sub>MIT · <a href="https://github.com/AGIHunt">AGI Hunt</a> 出品</sub></p>

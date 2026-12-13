@@ -1050,7 +1050,11 @@ fn dictation_codes() -> &'static [&'static str] {
         return &[];
     }
     match d.get("key").and_then(serde_json::Value::as_str) {
+        Some("disabled") => &[],
         Some("either_option" | "either_alt") => &["AltLeft", "AltRight"],
+        Some("right_control" | "right_ctrl") => &["ControlRight"],
+        // a combination is a shortcut of its own: no app gets it, this one neither
+        Some(k) if crate::dictation::prefs::dictation_combo(k).is_some() => &[],
         _ => &["AltRight"],
     }
 }
