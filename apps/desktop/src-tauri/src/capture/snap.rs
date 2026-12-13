@@ -800,7 +800,7 @@ pub fn undo(app: &AppHandle) {
 }
 
 /// The note's text and its words as one (the card's: BlurtCore CardNote.merged).
-fn merged(typed: Option<&str>, said: Option<&str>) -> Option<String> {
+pub(super) fn merged(typed: Option<&str>, said: Option<&str>) -> Option<String> {
     let c = |s: Option<&str>| s.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
     match (c(typed), c(said)) {
         (Some(t), Some(s)) if t == s || t.contains(&s) => Some(t),

@@ -2234,22 +2234,8 @@ function startDrag(l: Live, e: PointerEvent) {
         x.el.classList.remove('dragging');
         x.el.style.visibility = 'hidden';
       }
-      const refs = ordered.map((x) => cardRef(x.card));
-      outTimer = window.setTimeout(() => dragOut({ ...cardRef(l.card), cards: refs, result: 'cancel' }), 60000);
       render();
-      // "Picture with the note under it": the dragged picture is a copy with the note in a strip under it (one card)
-      const caption = refs.length === 1 && S.cardPrefs?.drag === 'caption' && l.card.text ? captioned(l) : null;
-      // the window stops taking the mouse first (it took all of it while the card was dragged inside): else, under
-      // the pointer everywhere, the island itself is the drop target the system's drag finds, and nothing else gets it
-      reportHits(true);
-      void host.emit(EV.action, {
-        action: 'card.dragout',
-        allAtStart: e.altKey,
-        ...cardRef(l.card),
-        ...(refs.length > 1 ? { cards: refs } : {}),
-        ...(caption ? { caption } : {}),
-        ...dragImage(l.card, l.face, d, refs.length),
-      });
+      void dragOutside(l.card, l.face, d, ordered.map((x) => x.card), e.altKey);
       return;
     }
     highlight(ev.clientX, ev.clientY);
@@ -2283,19 +2269,62 @@ function startDrag(l: Live, e: PointerEvent) {
   l.face.addEventListener('pointercancel', up);
 }
 
-/** The card's picture with its note in a strip under it, as a PNG data URL (null when the picture can't be read). */
-function captioned(l: Live): string | null {
-  const img = l.face.querySelector('img');
-  if (!img || !img.naturalWidth || !l.card.text) return null;
+/** Use the same export path for the row, Current and History. Keep image data out of the card IDs echoed by Rust. */
+async function dragOutside(lead: Card, el: HTMLElement, at: { ox: number; oy: number }, group: Card[], allAtStart: boolean) {
+  const cards = group.length ? group : [lead];
+  const refs = { ...cardRef(lead), cards: cards.map(cardRef) };
+  // The island must let the pointer through before the system looks for a drop target.
+  reportHits(true);
+  const image = dragImage(lead, el, at, cards.length);
+  const needed = !linuxDrops && S.cardPrefs?.drag === 'caption'
+    ? cards.filter((c) => !c.ref && !isVoice(c) && c.text?.trim())
+    : [];
+  const cancel = () => dragOut({ ...refs, result: 'cancel' });
+  let released = false;
+  const release = () => { released = true; };
+  window.addEventListener('pointerup', release, true);
+  window.addEventListener('pointercancel', release, true);
+  try {
+    const captions = await Promise.all(needed.map(async (c) => {
+      const face = c === lead ? el : live.find((l) => l.key === keyOf(c))?.face;
+      const png = await captioned(c, face?.querySelector('img'));
+      return { ...cardRef(c), text: c.text, file: c.file, png };
+    }));
+    if (released) return cancel();
+    outTimer = window.setTimeout(cancel, 60000);
+    await host.emit(EV.action, { action: 'card.dragout', ...refs, allAtStart, ...image, captions });
+  } catch {
+    dragOut({ ...refs, result: needed.length ? 'caption_failed' : 'cancel' });
+  } finally {
+    window.removeEventListener('pointerup', release, true);
+    window.removeEventListener('pointercancel', release, true);
+  }
+}
+
+/** The thumbnail may still be loading or have been replaced during a refresh. Decode the captured source independently. */
+async function captioned(card: Card, thumbnail?: HTMLImageElement | null): Promise<string> {
+  let img = thumbnail;
+  if (!img?.complete || !img.naturalWidth || img.getAttribute('src') !== card.src) {
+    img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = card.src;
+    let timer = 0;
+    try {
+      await Promise.race([img.decode(), new Promise<never>((_, reject) => { timer = window.setTimeout(reject, 5000); })]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (!img.naturalWidth || !img.naturalHeight || !card.text) throw new Error('Missing caption source');
+  const cv = document.createElement('canvas');
   try {
     const w = img.naturalWidth;
     const font = Math.max(14, Math.round(w / 42));
     const pad = Math.min(Math.round(font * 0.9), Math.floor((w - 1) / 2));
-    const cv = document.createElement('canvas');
     const g = cv.getContext('2d')!;
     g.font = `500 ${font}px "Segoe UI", system-ui, sans-serif`;
     const width = w - 2 * pad;
-    const lines = captionLines(l.card.text, width, (s) => g.measureText(s).width);
+    const lines = captionLines(card.text, width, (s) => g.measureText(s).width);
     const strip = pad * 2 + lines.length * Math.round(font * 1.4);
     cv.width = w;
     cv.height = img.naturalHeight + strip;
@@ -2306,9 +2335,11 @@ function captioned(l: Live): string | null {
     g.font = `500 ${font}px "Segoe UI", system-ui, sans-serif`;
     g.textBaseline = 'top';
     lines.forEach((s, i) => g.fillText(s, pad, img.naturalHeight + pad + i * Math.round(font * 1.4), width));
-    return cv.toDataURL('image/png'); // throws on a picture the page may not read: then the picture goes alone
-  } catch {
-    return null;
+    const png = cv.toDataURL('image/png');
+    if (!png.startsWith('data:image/png;base64,')) throw new Error('Could not encode caption');
+    return png;
+  } finally {
+    cv.width = cv.height = 0;
   }
 }
 
@@ -2357,6 +2388,10 @@ let outTimer = 0;
  *  says so), else it comes back to its thread. */
 function dragOut(o: { n: number; session?: string | null; cards?: { n: number; session?: string | null }[]; result: string }) {
   clearTimeout(outTimer);
+  if (o.result === 'caption_failed') {
+    postToast({ text: t('island.card.caption_failed'), mark: 'warning', overOpen: true, ms: 5000 });
+    void host.emit(EV.action, { action: 'cards.resync' });
+  }
   const refs = o.cards?.length ? o.cards : [o];
   const ls = live.filter((x) => x.phase === 'out' && refs.some((r) => x.card.n === r.n && (x.card.session ?? null) === (r.session ?? null)));
   if (!ls.length) return;
@@ -3317,10 +3352,8 @@ panelEl.addEventListener('pointerdown', (e) => {
       tEl.releasePointerCapture(ev.pointerId);
       end();
       tileDragged = true;
-      reportHits(true);
-      const refs = group.filter((x) => x.phase === 'hang' && transferable(x.card)).map((x) => cardRef(x.card));
-      void host.emit(EV.action, { action: 'card.dragout', ...cardRef(tt.c), cards: refs, allAtStart: !!lead && e.altKey,
-        ...dragImage(tt.c, tEl, { ox: start.ox, oy: start.oy }, refs.length || 1) });
+      const cards = group.filter((x) => x.phase === 'hang' && transferable(x.card)).map((x) => x.card);
+      void dragOutside(tt.c, tEl, start, cards, !!lead && e.altKey);
     }
   };
   const up = (ev: PointerEvent) => {
@@ -3571,6 +3604,14 @@ function apply(op: IslandOp) {
 }
 
 await host.on<IslandOp>(EV.island, apply);
+// WebView2 may suspend the overlay behind a full-screen window. Reconcile the card list and preferences on return.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  restartLoop();
+  render();
+  reportHits(true);
+  void host.emit(EV.action, { action: 'cards.resync' });
+});
 render();
 reportHits(true);
 // the launch hello, once, when nothing live is in the ears (Island.hello's guard)

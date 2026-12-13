@@ -163,7 +163,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 }
 
 /// The primary button is down now (the left one, unless the buttons are swapped).
-fn primary_down() -> bool {
+pub(super) fn primary_down() -> bool {
     unsafe {
         let vk = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
         GetAsyncKeyState(vk.0 as i32) < 0

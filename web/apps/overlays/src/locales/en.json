@@ -455,6 +455,7 @@
   "island.card.file": "File · {name}",
   "island.card.text": "Text",
   "island.card.missing": "Original file not found",
+  "island.card.caption_failed": "Couldn’t add the note to the picture. Drag the card again.",
   "rec.preparing": "Organizing…",
   "rec.saved_no_agent": "Recording saved · To organize it, install or sign in to an agent in Settings",
   "rec.set_up_agent": "Set Up an Agent…",

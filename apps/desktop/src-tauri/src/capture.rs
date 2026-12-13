@@ -1321,8 +1321,14 @@ pub fn card_lines(session: &Path) -> Vec<CardLine> {
         // a snap whose note is still open is no card yet (it flies in when the note is done)
         .filter(|(n, _)| !snap::noting(session, *n))
         .map(|(n, m)| {
-            let text = ["said", "text"].iter().find_map(|k| m.get(*k).and_then(Value::as_str).filter(|s| !s.is_empty())).map(str::to_owned);
             let voice_only = m.get("type").and_then(Value::as_str) == Some("voice");
+            let typed = m.get("text").and_then(Value::as_str);
+            let said = m.get("said").and_then(Value::as_str);
+            let text = if voice_only {
+                said.filter(|s| !s.is_empty()).or(typed).map(str::to_owned)
+            } else {
+                snap::merged(typed, said)
+            };
             let mut card = match (voice_only, m.get("marked").and_then(Value::as_str).or(m.get("file").and_then(Value::as_str))) {
                 (false, Some(f)) => Card::from_shot(session, n as u32, f, text),
                 _ => Card::voice(session, n as u32, text),
@@ -1488,6 +1494,7 @@ mod tests {
             json!({"n": 4, "deleted": true}),
             json!({"n": 1, "project": "p2", "assigned_by": "user"}),
             json!({"n": 5, "file": "shots/005.png"}),
+            json!({"n": 5, "text": "备注", "said": "补充说明"}),
         ];
         std::fs::write(s.join("shots.jsonl"), lines.iter().map(|l| l.to_string() + "\n").collect::<String>()).unwrap();
         let c = cards_of(s);
@@ -1495,6 +1502,7 @@ mod tests {
         assert_eq!(ns, [2, 5]);
         assert_eq!((c[0].kind.as_str(), c[0].text.as_deref()), ("voice", Some("加个搜索")));
         assert_eq!(c[1].kind, "shot");
+        assert_eq!(c[1].text.as_deref(), Some("备注\n补充说明"));
         remove_card(s, 5);
         assert_eq!(cards_of(s).len(), 1);
         restore_card(s, 5);

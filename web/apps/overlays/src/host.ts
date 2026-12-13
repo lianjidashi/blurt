@@ -140,7 +140,7 @@ export type IslandOp =
   | { op: 'status'; line: StatusLine }
   | { op: 'level'; rms: number }
   /** the system's drag of a card ended: `dropped` in another app (taken), else `cancel` (it comes back) */
-  | { op: 'dragout'; n: number; session?: string | null; cards?: { n: number; session?: string | null }[]; result: 'dropped' | 'cancel' }
+  | { op: 'dragout'; n: number; session?: string | null; cards?: { n: number; session?: string | null }[]; result: 'dropped' | 'cancel' | 'caption_failed' }
   /** another app's drag over the notch (island_drop_win.rs): `enter` with what it carries, `open` the drawer, `over`
    *  the pointer (CSS px), `close` (it left), `end` (dropped or gone) */
   | { op: 'ext'; phase: 'enter' | 'open' | 'over' | 'close' | 'end'; what?: { pictures: number; files: number; text: boolean; folders: number }; x?: number; y?: number }

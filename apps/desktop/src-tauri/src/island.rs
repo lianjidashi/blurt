@@ -723,6 +723,11 @@ pub fn on_action(app: &AppHandle, v: &Value) {
         "project.open" => open_folder(app, true),
         "project.locate" => locate(app, v["id"].as_str().unwrap_or(""), v["use"] == true),
         "cards.history" => refresh_history(app),
+        "cards.resync" => {
+            send(app, state(app));
+            refresh_cards(app);
+            refresh_history(app);
+        }
         // the cards came down: a file card's file may have moved or gone since (its "Original file not found")
         "cards.check" => refresh_cards(app),
         // where the notch (and the open drawer) is, for the drop catcher; the drawer's row under another app's drag
@@ -925,40 +930,56 @@ pub fn on_action(app: &AppHandle, v: &Value) {
     }
 }
 
-/// What goes with a card's picture into another app (Settings → General → Cards): the picture itself — or a copy
-/// with the note under it, drawn by the island (`caption`, a PNG data URL) — and with record.drag_note_file the note
-/// as a small Markdown file. Returns the files, whether the picture carries the note, and whether the .md went too.
-/// The copy and the .md are written next to the session, `<session>/out/<NNN>/` (card_drop::out_dir, as on the Mac):
-/// an app or an agent may read them long after the drop (so an earlier drag's files stay too); housekeeping trashes
-/// the folder with the card. Named by when the picture was taken ("截图-153012").
-#[cfg_attr(not(windows), allow(dead_code))]
-fn drag_files(session: &std::path::Path, card: &overlay::Card, picture: PathBuf, caption: Option<&str>) -> (Vec<PathBuf>, bool, bool) {
-    let note = card.text.clone().filter(|t| !t.trim().is_empty());
+/// Match the full card snapshot. A card may have been edited or reloaded while the island decoded its picture.
+#[cfg(any(windows, test))]
+fn write_caption(card: &overlay::Card, captions: &Value, dest: &std::path::Path) -> Option<()> {
+    use base64::Engine as _;
+    let entry = captions.as_array()?.iter().find(|item| {
+        item["n"].as_u64() == Some(u64::from(card.n))
+            && item["session"].as_str() == card.session.as_deref()
+            && item["file"].as_str() == card.file.as_deref()
+            && item["text"].as_str() == card.text.as_deref()
+    })?;
+    let data = entry["png"].as_str()?.strip_prefix("data:image/png;base64,")?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).ok()?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") || !bytes.ends_with(b"IEND\xae\x42\x60\x82") {
+        return None;
+    }
+    std::fs::create_dir_all(dest.parent()?).ok()?;
+    // Publish only a complete copy, keeping the last good export if the disk fills up.
+    let tmp = dest.with_extension(format!("{}.tmp", chrono::Utc::now().timestamp_nanos_opt()?));
+    if std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, dest)).is_err() {
+        let _ = std::fs::remove_file(tmp);
+        return None;
+    }
+    Some(())
+}
+
+/// Files kept in <session>/out/<NNN>/ until housekeeping. A required caption must succeed before OLE gets any file.
+#[cfg(windows)]
+fn drag_files(session: &std::path::Path, card: &overlay::Card, picture: PathBuf, captions: Option<&Value>, attach_note: bool) -> Option<(Vec<PathBuf>, bool)> {
+    let note = card.text.as_deref().filter(|t| !t.trim().is_empty());
+    let captioned = captions.is_some() && note.is_some();
+    if !captioned && !attach_note {
+        return Some((vec![picture], false));
+    }
     let dir = card_drop::out_dir(session, card.n);
     let taken = std::fs::metadata(&picture).and_then(|m| m.modified()).map(chrono::DateTime::<chrono::Local>::from).unwrap_or_else(|_| chrono::Local::now());
     let stamp = taken.format("%H%M%S").to_string();
     let zh = l10n::lang().starts_with("zh");
     let mut files = vec![picture];
-    let mut captioned = false;
-    if let (Some(data), Some(_)) = (caption.and_then(|c| c.strip_prefix("data:image/png;base64,")), note.as_ref()) {
-        use base64::Engine as _;
-        if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data) {
-            let f = dir.join(format!("{}.png", card_drop::stem(zh, &stamp)));
-            if std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&f, bytes).is_ok() {
-                files[0] = f;
-                captioned = true;
-            }
-        }
+    if let (Some(entries), Some(_)) = (captions, note) {
+        let f = dir.join(format!("{}.png", card_drop::stem(zh, &stamp)));
+        write_caption(card, entries, &f)?;
+        files[0] = f;
     }
-    let mut note_file = false;
-    if let (true, Some(t)) = (record_flag("drag_note_file", false), note.as_ref()) {
+    if let (true, Some(t)) = (attach_note, note) {
         let f = dir.join(card_drop::note_name(zh, &stamp));
         if std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&f, t).is_ok() {
             files.push(f);
-            note_file = true;
         }
     }
-    (files, captioned, note_file)
+    Some((files, captioned))
 }
 
 /// The cards a drag carries, while it is under way (Windows' own drag of island cards): Blurt's main window asks
@@ -971,8 +992,8 @@ pub fn dragging_cards() -> Option<Value> {
 }
 
 /// Starts the system's drag of a card — or of the selection it is part of (`cards`, in the order picked) — with our
-/// own OLE drag (card_drag_win.rs): pictures as files (one card: with the .md, or the captioned copy, per Settings →
-/// General → Cards) — over a terminal or an agent app text instead, each picture's path then its note
+/// own OLE drag (card_drag_win.rs): pictures as files (captioned per Settings, optional .md for one card)
+/// — over a terminal or an agent app text instead, each picture's path then its note
 /// (card_drop::terminal_text) — and voice cards' words as text; the drag image is the card as the island drew it
 /// (`image`, a PNG data URL; `ox`/`oy` where the pointer holds it, physical px). Every drag carries which cards it
 /// is, for Blurt's own main window. False when it can't start (not Windows, nothing to drag).
@@ -980,53 +1001,65 @@ pub fn dragging_cards() -> Option<Value> {
 fn drag_out(app: &AppHandle, v: &Value, answer: impl Fn(&AppHandle, &str) + Clone + Send + 'static) -> bool {
     use card_drag_win::{Landed, Lines, Payload};
     // the cards in the drag's order: the selection's (the order picked), else the one grabbed
-    let cards: Vec<(PathBuf, overlay::Card)> = cards_of_action(v)
+    let requested = cards_of_action(v);
+    let expected = requested.len();
+    let cards: Vec<(PathBuf, overlay::Card)> = requested
         .into_iter()
         .filter_map(|(s, n)| {
             let c = capture::card_lines(&s).into_iter().map(|l| l.card).find(|c| u64::from(c.n) == n)?;
             Some((s, c))
         })
         .collect();
-    let Some((session, card)) = cards.first().cloned() else { return false };
+    let Some((_, card)) = cards.first().cloned() else { return false };
+    if cards.len() != expected || !island_drop_win::primary_down() {
+        return false;
+    }
     let several = cards.len() > 1;
     // Alt pressed before the mouse button selects the batch. Alt added later still means copy.
     let all_at_start = v["allAtStart"].as_bool().unwrap_or(false);
     let mode = card_drag_mode();
-    let picked: Vec<card_drop::DragCard> = cards
-        .iter()
-        .map(|(s, c)| card_drop::DragCard { file: handed(s, c), note: c.text.clone() })
-        .collect();
-    let (payload, captioned, note_file) = if several {
-        // several: every picture; a terminal one line, an agent's composer a line per card; no .md, no caption
-        let files: Vec<PathBuf> = picked.iter().filter_map(|c| c.file.clone()).collect();
-        let terminal = card_drop::terminal_text(&picked, false).zip(card_drop::terminal_text(&picked, true)).map(|(line, lines)| Lines { line, lines });
-        match (files.is_empty(), terminal) {
-            (false, terminal) => (Payload::Files { files, terminal }, false, false),
-            // only voice cards: their words, a line each (one line at a shell prompt)
-            (true, Some(t)) => (Payload::Text { text: t.lines.clone(), terminal: Some(t) }, true, false),
-            (true, None) => return false,
-        }
-    } else {
-        match picked[0].file.clone() {
-            // a file card: the file itself (never moved: the drag only offers a copy), its path and note to a terminal
-            Some(path) if card.reference.is_some() => {
-                let line = card_drop::terminal_line(&path, card.text.as_deref());
-                (Payload::Files { files: vec![path], terminal: Some(Lines { line: line.clone(), lines: line }) }, false, false)
+    let captions = (mode == "caption").then_some(&v["captions"]);
+    let attach_note = !several && record_flag("drag_note_file", false);
+    let mut picked = Vec::with_capacity(cards.len());
+    let mut files = Vec::new();
+    let mut captioned = false;
+    for (session, c) in &cards {
+        let file = match handed(session, c) {
+            Some(path) if c.reference.is_some() => {
+                files.push(path.clone());
+                Some(path)
             }
             Some(path) => {
-                let (files, captioned, note_file) = drag_files(&session, &card, path, v["caption"].as_str().filter(|_| mode == "caption"));
-                // a terminal: the picture's path (the captioned copy when there is one) and the note, paired on one line
-                let line = card_drop::terminal_line(&files[0], card.text.as_deref());
-                (Payload::Files { files, terminal: Some(Lines { line: line.clone(), lines: line }) }, captioned, note_file)
+                let Some((export, printed)) = drag_files(session, c, path, captions, attach_note) else {
+                    answer(app, "caption_failed");
+                    return true;
+                };
+                captioned |= printed;
+                let first = export[0].clone();
+                files.extend(export);
+                Some(first)
             }
-            // a voice card is its words (not ready yet: it stays, as on the Mac)
-            None if card.file.is_some() => return false,
-            None => match card.text.as_deref().map(card_drop::one_line).filter(|t| !t.is_empty()) {
-                Some(t) => (Payload::Text { text: t, terminal: None }, true, false),
-                None => return false,
-            },
-        }
+            None if c.file.is_some() || c.reference.is_some() => return false,
+            None => None,
+        };
+        picked.push(card_drop::DragCard { file, note: c.text.clone() });
+    }
+    let note_file = !several && files.len() > 1;
+    let terminal = card_drop::terminal_text(&picked, false).zip(card_drop::terminal_text(&picked, true)).map(|(line, lines)| Lines { line, lines });
+    let payload = if !files.is_empty() {
+        Payload::Files { files, terminal }
+    } else {
+        let Some(lines) = terminal else { return false };
+        Payload::Text { text: lines.lines.clone(), terminal: several.then_some(lines) }
     };
+    // Terminals get every note. On a file drop only unprinted notes (e.g. a voice card in a mixed batch) need copying.
+    if captioned {
+        for ((_, c), entry) in cards.iter().zip(&mut picked) {
+            if c.file.is_some() && c.reference.is_none() {
+                entry.note = None;
+            }
+        }
+    }
     let voice = matches!(payload, Payload::Text { .. });
     let refs: Vec<(String, u64)> = cards.iter().map(|(s, c)| (s.to_string_lossy().into_owned(), u64::from(c.n))).collect();
     let cards_json = card_drop::cards_json(&refs);
@@ -1036,7 +1069,10 @@ fn drag_out(app: &AppHandle, v: &Value, answer: impl Fn(&AppHandle, &str) + Clon
     });
     let offset = (v["ox"].as_f64().unwrap_or(0.0) as i32, v["oy"].as_f64().unwrap_or(0.0) as i32);
     let app2 = app.clone();
-    let _ = app.run_on_main_thread(move || {
+    app.run_on_main_thread(move || {
+        if !island_drop_win::primary_down() {
+            return answer(&app2, "cancel");
+        }
         // click-through for the whole drag: the island (as big as the work area) must not be the window under the
         // pointer that the system asks to take the drop (it took all of the mouse while the card was dragged inside)
         if let Some(i) = island(&app2) {
@@ -1066,7 +1102,7 @@ fn drag_out(app: &AppHandle, v: &Value, answer: impl Fn(&AppHandle, &str) + Clon
         // a note that couldn't go in goes on the clipboard (record.drag_copy_note, on; never with picture only): a file
         // drop can't paste it after the picture here. Several cards: the notes numbered by file (follow_up_notes).
         let note = if several { card_drop::follow_up_notes(&picked) } else { card.text.clone().filter(|t| !t.trim().is_empty()) };
-        let copy = !voice && !terminal && note.is_some() && !captioned && mode != "picture" && record_flag("drag_copy_note", true);
+        let copy = !voice && !terminal && note.is_some() && (several || !captioned) && mode != "picture" && record_flag("drag_copy_note", true);
         if let (true, Some(t)) = (copy, &note) {
             let _ = app2.clipboard().write_text(t.clone());
         }
@@ -1081,6 +1117,7 @@ fn drag_out(app: &AppHandle, v: &Value, answer: impl Fn(&AppHandle, &str) + Clon
         }
         let what = match (voice, captioned, note_file, copy) {
             _ if several && terminal => "paths",
+            _ if several && captioned && !copy => "text",
             _ if several => if copy { "note" } else { "picture" },
             (true, ..) => "words",
             _ if terminal => if note.is_some() { "paths" } else { "picture" },
@@ -1097,8 +1134,7 @@ fn drag_out(app: &AppHandle, v: &Value, answer: impl Fn(&AppHandle, &str) + Clon
         send(&app2, json!({"op": "toast", "kind": "taken", "what": what, "cards": list, "where": says_where}));
         refresh_cards(&app2);
         refresh_history(&app2);
-    });
-    true
+    }).is_ok()
 }
 
 /// Linux: the cards' files as GTK's own drag (blurt_capture::linux_dnd, X11 DnD that mutter carries on to Wayland
@@ -1276,6 +1312,30 @@ fn locate(app: &AppHandle, id: &str, make_current: bool) {
         }
         refresh(&app);
     });
+}
+
+#[test]
+fn caption_export_requires_the_matching_screenshot_and_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("out/074/shot.png");
+    let card = overlay::Card::from_shot(dir.path(), 74, "shots/074.marked.png", Some("备注".into()));
+    let mut entry = json!({
+        "session": card.session, "n": 74, "file": card.file, "text": card.text,
+        "png": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    });
+    let mut other = entry.clone();
+    other["session"] = json!("different");
+    other["png"] = Value::Null;
+    assert!(write_caption(&card, &json!([other, entry]), &path).is_some());
+    let good = std::fs::read(&path).unwrap();
+    for field in ["session", "n", "file", "text", "png"] {
+        let mut stale = entry.clone();
+        stale[field] = Value::Null;
+        assert!(write_caption(&card, &json!([stale]), &path).is_none());
+    }
+    entry["png"] = json!("data:image/png;base64,iVBORw0KGgo=");
+    assert!(write_caption(&card, &json!([entry]), &path).is_none());
+    assert_eq!(std::fs::read(path).unwrap(), good);
 }
 
 /// The folder picker, over the main window when it shows (centred on it, owned by it) — else on its own, where the
