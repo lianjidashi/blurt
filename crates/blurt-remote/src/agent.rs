@@ -421,6 +421,15 @@ impl Drop for Proxy {
 }
 
 impl Input for Proxy {
+    #[cfg(windows)]
+    fn handle_lock_shortcut(&mut self) -> bool {
+        if self.hello.platform != "windows" {
+            return false;
+        }
+        crate::platform::windows::input::lock_workstation();
+        true
+    }
+
     fn can_control(&self) -> bool {
         matches!(self.link.ask(Req::CanControl), Some(Rep::Bool(true)))
     }

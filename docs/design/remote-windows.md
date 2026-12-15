@@ -62,6 +62,10 @@ Annex B → 4-byte length-prefixed NAL units, VPS / SPS / PPS apart on keyframes
   `KEYEVENTF_EXTENDEDKEY` (arrows, Home, End, PgUp, PgDn, Delete, Insert, Win): without it, games and apps that read scan codes see the
   keypad. Modifiers: command → left Win, control → left Ctrl, option → left Alt, shift → left Shift, down in that order and up in
   reverse. Function does nothing.
+- **Lock:** The phone sends a complete Win+L tap. Before pressing any keys, the logged-in desktop app calls
+  `LockWorkStation` locally, including when it uses the service proxy. This keeps the call on the interactive desktop
+  and works with the installed agent. If Windows declines, the shortcut is still consumed so an editor never gets a stray L.
+  Held key events and chords with extra modifiers take the usual keyboard path.
 - **Never stuck:** a modifier is down while anything holds it (sticky, a held chord) and comes up with the last one. `release_all` lets
   go of buttons, held keys and modifiers, and is safe twice. A lone Win tap opens Start, as a real one does. A Win or Alt held
   through a click or a scroll gets the mask key (VK 0xE8, as the desktop app's dictation key) before it comes up, so Start doesn't

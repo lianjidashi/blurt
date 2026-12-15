@@ -19,6 +19,7 @@ use ::windows::Win32::Graphics::Gdi::{
 use ::windows::Win32::Security::{
     GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TokenIntegrityLevel, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
 };
+use ::windows::Win32::System::Shutdown::LockWorkStation;
 use ::windows::Win32::System::StationsAndDesktops::{CloseDesktop, OpenInputDesktop, DESKTOP_ACCESS_FLAGS, DESKTOP_CONTROL_FLAGS};
 use ::windows::Win32::System::SystemInformation::GetTickCount;
 use ::windows::Win32::System::Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
@@ -417,7 +418,21 @@ impl WinInput {
     }
 }
 
+/// Run in the logged-in Blurt process, including when the service supplies the input backend.
+/// A rejected request must never fall back to typing L into the foreground app.
+pub(crate) fn lock_workstation() {
+    let Err(error) = (unsafe { LockWorkStation() }) else { return };
+    if std::env::var_os("BLURT_REMOTE_LOG").is_some() {
+        eprintln!("remote input (windows): LockWorkStation failed: {error}");
+    }
+}
+
 impl Input for WinInput {
+    fn handle_lock_shortcut(&mut self) -> bool {
+        lock_workstation();
+        true
+    }
+
     fn can_control(&self) -> bool {
         // asked often; the answer is cheap but not free. `&self`: the cache lives behind a cell-free copy
         if let (v, Some(t)) = self.control {

@@ -17,7 +17,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::host::{Backend, Button, Input, ScrollPhase as Phase, SystemMove};
+use crate::host::{mods, Backend, Button, Input, ScrollPhase as Phase, SystemMove};
 use crate::packets::{covers, PointerPacket, ScrollPhase};
 use crate::wire::{Chord, MouseButton, Step};
 
@@ -169,6 +169,11 @@ impl Hands {
 
     pub fn press(&mut self, i: &mut dyn Input, c: &Chord) {
         let keep = self.all_held();
+        // The phone's Lock button sends a complete Win+L. Catch it before Win goes down.
+        let lock = c.mods == mods::COMMAND && c.key == "L" && matches!(keep, 0 | mods::COMMAND);
+        if lock && i.handle_lock_shortcut() {
+            return;
+        }
         self.sync(i, keep | c.mods);
         if known_key(&c.key) {
             i.key(&c.key, 0, None);
@@ -448,6 +453,10 @@ pub(crate) mod tests {
         fn can_control(&self) -> bool {
             true
         }
+        fn handle_lock_shortcut(&mut self) -> bool {
+            self.0.push("lock".into());
+            true
+        }
         fn key(&mut self, name: &str, mods: u8, down: Option<bool>) {
             self.0.push(format!("key {name} {mods} {down:?}"));
         }
@@ -485,6 +494,27 @@ pub(crate) mod tests {
 
     fn take(l: &mut Log) -> Vec<String> {
         std::mem::take(&mut l.0)
+    }
+
+    #[test]
+    fn lock_skips_key_injection_only_for_the_complete_win_l_chord() {
+        let (mut h, mut l) = (Hands::new(), Log::default());
+        let lock = Chord::new(mods::COMMAND, "L");
+        h.press(&mut l, &lock);
+        assert_eq!(take(&mut l), ["lock"]);
+        h.press(&mut l, &Chord::new(0, "L"));
+        assert_eq!(take(&mut l), ["key L 0 None"]);
+        h.press(&mut l, &Chord::new(mods::CONTROL, "L"));
+        assert_eq!(take(&mut l), ["held 8", "key L 0 None", "held 0"]);
+        h.press(&mut l, &Chord::new(mods::COMMAND | mods::SHIFT, "L"));
+        assert_eq!(take(&mut l), ["held 3", "key L 0 None", "held 0"]);
+        h.set_sticky(&mut l, mods::SHIFT);
+        h.press(&mut l, &lock);
+        assert_eq!(take(&mut l), ["held 2", "held 3", "key L 0 None", "held 2"]);
+        h.set_sticky(&mut l, 0);
+        h.hold(&mut l, &lock, true);
+        h.hold(&mut l, &lock, false);
+        assert_eq!(take(&mut l), ["held 0", "held 1", "key L 0 Some(true)", "key L 0 Some(false)", "held 0"]);
     }
 
     #[test]

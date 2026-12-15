@@ -68,6 +68,11 @@ pub trait Input: Send {
     /// false: the OS won't take synthetic input yet (Wayland: the RemoteDesktop portal not granted; Windows: a window in front whose
     /// process runs above ours, elevated or Windows Security's prompt, which only the service's agent reaches). The phone shows this.
     fn can_control(&self) -> bool;
+    /// True if the host handles the Lock shortcut itself, even when the OS declines the request.
+    /// Other hosts send the chord through the keyboard as usual.
+    fn handle_lock_shortcut(&mut self) -> bool {
+        false
+    }
     /// One key by its wire name (RemoteKey.all in RemoteKeys.swift: "A"…"Z", "0"…"9", "F1"…"F12", "Return", "Tab", "Space", "Delete"
     /// (backspace), "Escape", "ForwardDelete", "Left", "Right", "Down", "Up", "Home", "End", "PageUp", "PageDown", and the punctuation
     /// "- = [ ] ; ' , . / \ `" as US-layout physical keys), or "" for the modifiers alone. `mods` are pressed around it, on top of
